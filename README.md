@@ -299,6 +299,25 @@ The application runs as a single unified service:
 cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload
 ```
 
+### Database Migrations
+
+The schema is managed with Alembic (`backend/migrations/`). The app applies any
+pending migrations itself when it starts, so there's no separate step to deploy.
+
+A database created before migrations existed (by the old `create_all` startup
+code) is checked against the baseline schema on its first start. If it matches,
+it's marked as up to date; if it doesn't, the app stops and lists the
+differences rather than guessing.
+
+After changing a model, generate a migration and commit it:
+
+```bash
+cd backend && alembic revision --autogenerate -m "describe the change"
+```
+
+Review the generated file before committing (autogenerate can't detect renames,
+for example). CI fails if the models and migrations drift apart.
+
 ### Running Tests
 
 ```bash

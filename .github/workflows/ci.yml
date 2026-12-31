@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pathfinder
+          POSTGRES_PASSWORD: pathfinder
+          POSTGRES_DB: pathfinder_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pathfinder"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run tests (unit, API and migrations)
+        env:
+          # A throwaway database in the service container: the tests wipe it.
+          TEST_DATABASE_URL: postgresql://pathfinder:pathfinder@localhost:5432/pathfinder_test
+        run: pytest -q -rs
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Type-check and build
+        run: npm run build
+      - name: Check the committed build is up to date
+        # The backend serves frontend/dist straight from the repo, so a source
+        # change without a rebuild would ship the old UI.
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            echo "::error::frontend/dist is out of date. Run 'npm run build' in frontend/ and commit the result."
+            git status --short -- dist
+            exit 1
+          fi

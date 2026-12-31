@@ -6,13 +6,12 @@ points at a database you don't mind wiping:
 
     TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/pathfinder_test pytest
 """
-import asyncio
 import uuid
 from datetime import datetime, timedelta
 
 import pytest
 
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import TEST_DATABASE_URL, run_on_test_db, wipe_test_db
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL, reason="set TEST_DATABASE_URL to run API tests (wipes that database)"
@@ -22,16 +21,10 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(scope="module")
 def client():
     from fastapi.testclient import TestClient
-    from app.database import Base, engine
     from app.main import app
 
-    async def reset():
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-        await engine.dispose()  # don't carry connections into the test client's event loop
-
-    asyncio.run(reset())
-    with TestClient(app) as c:  # runs startup: create tables + seed demo data
+    run_on_test_db(wipe_test_db)
+    with TestClient(app) as c:  # runs startup: migrations + seed demo data
         yield c
 
 

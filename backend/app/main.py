@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from app.database import engine, Base
+from app.migrate import run_migrations
 from app.routers import auth, users, jobs, applications, skills, notes, interviews, notifications, careers, analytics
 
 FRONTEND_DIR = Path(__file__).parent.parent.parent / "frontend" / "dist"
@@ -13,9 +13,9 @@ FRONTEND_DIR = Path(__file__).parent.parent.parent / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    
+    # Create or upgrade the schema with Alembic (see app/migrate.py)
+    await run_migrations()
+
     from app.seed import seed_initial_data
     await seed_initial_data()
     
