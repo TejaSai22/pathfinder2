@@ -22,7 +22,8 @@ export function PostJobPage() {
     salary_min: '',
     salary_max: '',
     job_type: 'Full-time',
-    experience_level: 'Entry Level'
+    experience_level: 'Entry Level',
+    deadline: ''
   })
 
   const [selectedSkills, setSelectedSkills] = useState<number[]>([])
@@ -39,6 +40,8 @@ export function PostJobPage() {
         salary_max: formData.salary_max ? parseInt(formData.salary_max) : undefined,
         job_type: formData.job_type,
         experience_level: formData.experience_level,
+        // A date-only deadline means "open through the end of that day"
+        deadline: formData.deadline ? `${formData.deadline}T23:59:59` : undefined,
         required_skill_ids: selectedSkills
       })
       navigate('/my-jobs')
@@ -164,6 +167,20 @@ export function PostJobPage() {
                   <option>Lead/Principal</option>
                 </select>
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="deadline">Application Deadline</Label>
+              <Input
+                id="deadline"
+                type="date"
+                value={formData.deadline}
+                min={new Date().toISOString().split('T')[0]}
+                onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional. Students can't apply after this date.
+              </p>
             </div>
           </CardContent>
         </Card>

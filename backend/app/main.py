@@ -57,9 +57,13 @@ async def health_check():
 if FRONTEND_DIR.exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIR / "assets"), name="static")
     
+    FRONTEND_ROOT = FRONTEND_DIR.resolve()
+
     @app.get("/{full_path:path}")
     async def serve_spa(request: Request, full_path: str):
-        file_path = FRONTEND_DIR / full_path
-        if file_path.exists() and file_path.is_file():
+        file_path = (FRONTEND_ROOT / full_path).resolve()
+        # Only serve files that really live inside frontend/dist; "../" paths
+        # must not reach source code, uploads or anything else on disk.
+        if file_path.is_relative_to(FRONTEND_ROOT) and file_path.is_file():
             return FileResponse(file_path)
-        return FileResponse(FRONTEND_DIR / "index.html")
+        return FileResponse(FRONTEND_ROOT / "index.html")

@@ -41,8 +41,29 @@ async def list_jobs(
     job_type: Optional[str] = Query(None, description="Job type: full-time, part-time, contract, internship"),
     min_match_score: Optional[int] = Query(None, description="Minimum match score (0-100)"),
     sort_by: Optional[str] = Query("created_at", description="Sort by: created_at, match_score, salary"),
-    sort_order: Optional[str] = Query("desc", description="Sort order: asc, desc")
+    sort_order: Optional[str] = Query("desc", description="Sort order: asc, desc"),
+    student_id: Optional[int] = Query(None, description="Advisor only: score jobs against this assigned student's skills (Shadow Mode)")
 ):
+    target_user_id = current_user.id
+    if student_id is not None:
+        if current_user.role != UserRole.ADVISOR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only advisors can view another student's job feed"
+            )
+        advisor_check = await db.execute(
+            select(advisor_students).where(
+                advisor_students.c.advisor_id == current_user.id,
+                advisor_students.c.student_id == student_id
+            )
+        )
+        if not advisor_check.first():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This student is not assigned to you"
+            )
+        target_user_id = student_id
+
     query = select(Job).options(
         selectinload(Job.required_skills),
         selectinload(Job.employer).selectinload(User.profile)
@@ -87,9 +108,14 @@ async def list_jobs(
     jobs = result.scalars().all()
     
     user_result = await db.execute(
-        select(User).options(selectinload(User.skills)).where(User.id == current_user.id)
+        select(User).options(selectinload(User.skills)).where(User.id == target_user_id)
     )
-    user = user_result.scalar_one()
+    user = user_result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
     candidate_skills = [skill_to_skill_data(s) for s in user.skills]
     
     jobs_with_match = []
@@ -167,6 +193,7 @@ async def create_job(
         job_type=job_data.job_type,
         experience_level=job_data.experience_level,
         onet_soc_code=job_data.onet_soc_code,
+        deadline=job_data.deadline,
         required_skills=list(skills)
     )
     db.add(job)

@@ -201,10 +201,10 @@ export function EmployerDashboard() {
                       size="sm"
                       variant="outline"
                       className="gap-1"
-                      onClick={() => setBulkActionModal({ open: true, action: 'reviewing' })}
+                      onClick={() => setBulkActionModal({ open: true, action: 'reviewed' })}
                       disabled={bulkUpdate.isPending}
                     >
-                      Mark as Reviewing
+                      Mark as Reviewed
                     </Button>
                     <Button
                       size="sm"
@@ -603,7 +603,7 @@ export function EmployerDashboard() {
             <DialogDescription>
               {bulkActionModal?.action === 'accepted' && `Accept ${selectedApplications.size} application(s)?`}
               {bulkActionModal?.action === 'rejected' && `Reject ${selectedApplications.size} application(s)?`}
-              {bulkActionModal?.action === 'reviewing' && `Mark ${selectedApplications.size} application(s) as reviewing?`}
+              {bulkActionModal?.action === 'reviewed' && `Mark ${selectedApplications.size} application(s) as reviewed?`}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

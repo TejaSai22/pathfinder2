@@ -166,46 +166,38 @@ async def seed_initial_data():
                 CareerDetail(
                     soc_code="15-1252",
                     title="Software Developers",
-                    description="Design, develop, and test software applications. Work with programming languages and development frameworks.",
-                    median_salary=120730,
-                    job_outlook="22% growth (much faster than average)",
-                    education_required="Bachelor's degree in computer science or related field",
-                    work_environment="Most work in offices or remotely. May work on teams with other developers.",
-                    typical_duties="Write and test code, debug programs, collaborate with team members, review code, maintain software systems.",
-                    career_progression="Junior Developer -> Mid-Level Developer -> Senior Developer -> Tech Lead -> Engineering Manager"
+                    salary_median=120730,
+                    demand_outlook="22% growth (much faster than average)",
+                    growth_rate=22.0,
+                    responsibilities="Design, develop, and test software applications. Work with programming languages and development frameworks. Write and test code, debug programs, collaborate with team members, review code, maintain software systems.",
+                    education_required="Bachelor's degree in computer science or related field"
                 ),
                 CareerDetail(
                     soc_code="15-2051",
                     title="Data Scientists",
-                    description="Use analytical techniques and scientific principles to extract insights from data.",
-                    median_salary=103500,
-                    job_outlook="35% growth (much faster than average)",
-                    education_required="Master's degree preferred; Bachelor's in statistics, math, or computer science",
-                    work_environment="Office settings, often work with cross-functional teams including business analysts and engineers.",
-                    typical_duties="Collect and analyze data, build predictive models, create visualizations, present findings to stakeholders.",
-                    career_progression="Data Analyst -> Data Scientist -> Senior Data Scientist -> Principal Data Scientist -> Chief Data Officer"
+                    salary_median=103500,
+                    demand_outlook="35% growth (much faster than average)",
+                    growth_rate=35.0,
+                    responsibilities="Use analytical techniques and scientific principles to extract insights from data. Collect and analyze data, build predictive models, create visualizations, present findings to stakeholders.",
+                    education_required="Master's degree preferred; Bachelor's in statistics, math, or computer science"
                 ),
                 CareerDetail(
                     soc_code="15-1254",
                     title="Web Developers",
-                    description="Design and create websites. Responsible for the look and technical aspects of web applications.",
-                    median_salary=78300,
-                    job_outlook="23% growth (much faster than average)",
-                    education_required="Associate's or Bachelor's degree in web development or related field",
-                    work_environment="Office or remote work. May work as freelancers or in agencies.",
-                    typical_duties="Design user interfaces, write frontend and backend code, ensure site performance, optimize for SEO.",
-                    career_progression="Junior Web Developer -> Web Developer -> Senior Web Developer -> Full Stack Developer -> Technical Architect"
+                    salary_median=78300,
+                    demand_outlook="23% growth (much faster than average)",
+                    growth_rate=23.0,
+                    responsibilities="Design and create websites. Responsible for the look and technical aspects of web applications. Design user interfaces, write frontend and backend code, ensure site performance, optimize for SEO.",
+                    education_required="Associate's or Bachelor's degree in web development or related field"
                 ),
                 CareerDetail(
                     soc_code="15-1212",
                     title="Information Security Analysts",
-                    description="Plan and implement security measures to protect computer networks and systems.",
-                    median_salary=112000,
-                    job_outlook="32% growth (much faster than average)",
-                    education_required="Bachelor's degree in cybersecurity, computer science, or related field",
-                    work_environment="Work in offices or security operations centers. May respond to incidents 24/7.",
-                    typical_duties="Monitor networks for breaches, install security software, conduct penetration testing, develop security policies.",
-                    career_progression="Security Analyst -> Senior Security Analyst -> Security Engineer -> Security Architect -> CISO"
+                    salary_median=112000,
+                    demand_outlook="32% growth (much faster than average)",
+                    growth_rate=32.0,
+                    responsibilities="Plan and implement security measures to protect computer networks and systems. Monitor networks for breaches, install security software, conduct penetration testing, develop security policies.",
+                    education_required="Bachelor's degree in cybersecurity, computer science, or related field"
                 )
             ]
             for career in career_details:
@@ -234,4 +226,4 @@ async def seed_initial_data():
             
         except Exception as e:
             await db.rollback()
-            print(f"Seed data already exists or error: {e}")
+            print(f"Seeding failed, rolled back: {e!r}")

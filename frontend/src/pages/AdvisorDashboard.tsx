@@ -25,9 +25,18 @@ export function AdvisorDashboard() {
   const { data: studentDetail } = useStudent(selectedStudent?.id || 0)
   const { data: studentApplications } = useStudentApplications(selectedStudent?.id || 0)
   const { data: studentNotes } = useStudentNotes(selectedStudent?.id || 0)
-  const { data: jobs } = useJobs()
+  const { data: jobs } = useJobs(
+    selectedStudent ? { student_id: selectedStudent.id, sort_by: 'match_score' } : undefined,
+    { enabled: !!selectedStudent }
+  )
   const { data: skillGap } = useSkillGap(selectedJob?.id || 0, selectedStudent?.id)
   const createNote = useCreateNote()
+  // Analytics hooks must run on every render, before the Shadow Mode early return
+  const { data: overview } = useAnalyticsOverview()
+  const { data: skillDemand } = useSkillDemand(10)
+  const { data: applicationTrends } = useApplicationTrends()
+  const { data: studentPerformance } = useStudentPerformance()
+  const { data: topEmployers } = useTopEmployers(5)
 
   const handleCreateNote = async () => {
     if (!selectedStudent || !noteContent.trim()) return
@@ -262,17 +271,12 @@ export function AdvisorDashboard() {
     )
   }
 
-  const { data: overview } = useAnalyticsOverview()
-  const { data: skillDemand } = useSkillDemand(10)
-  const { data: applicationTrends } = useApplicationTrends()
-  const { data: studentPerformance } = useStudentPerformance()
-  const { data: topEmployers } = useTopEmployers(5)
   
   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899']
   
   const statusColorMap: Record<string, string> = {
     pending: '#f59e0b',
-    reviewing: '#3b82f6',
+    reviewed: '#3b82f6',
     interview: '#8b5cf6',
     accepted: '#10b981',
     rejected: '#ef4444',
@@ -360,7 +364,7 @@ export function AdvisorDashboard() {
                     skills={student.skills?.slice(0, 4)}
                     onClick={() => setSelectedStudent(student)}
                     actions={
-                      <Button size="sm" variant="outline">
+                      <Button size="sm" variant="outline" onClick={() => setSelectedStudent(student)}>
                         View Dashboard
                       </Button>
                     }

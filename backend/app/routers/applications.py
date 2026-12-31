@@ -33,7 +33,9 @@ async def get_my_applications(
         select(Application)
         .options(
             selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile)
+            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile),
+            selectinload(Application.applicant).selectinload(User.profile),
+            selectinload(Application.applicant).selectinload(User.skills)
         )
         .where(Application.applicant_id == current_user.id)
         .order_by(Application.created_at.desc())
@@ -216,7 +218,9 @@ async def get_student_applications(
         select(Application)
         .options(
             selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile)
+            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile),
+            selectinload(Application.applicant).selectinload(User.profile),
+            selectinload(Application.applicant).selectinload(User.skills)
         )
         .where(Application.applicant_id == student_id)
         .order_by(Application.created_at.desc())

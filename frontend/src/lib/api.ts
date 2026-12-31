@@ -284,6 +284,8 @@ export interface JobSearchParams {
   min_match_score?: number
   sort_by?: 'created_at' | 'match_score' | 'salary'
   sort_order?: 'asc' | 'desc'
+  /** Advisor Shadow Mode: score jobs against this assigned student's skills */
+  student_id?: number
 }
 
 export const jobsApi = {
@@ -298,6 +300,7 @@ export const jobsApi = {
     if (params?.min_match_score) searchParams.set('min_match_score', String(params.min_match_score))
     if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
     if (params?.sort_order) searchParams.set('sort_order', params.sort_order)
+    if (params?.student_id) searchParams.set('student_id', String(params.student_id))
     const query = searchParams.toString()
     return fetchApi<JobWithMatch[]>(`/jobs${query ? `?${query}` : ''}`)
   },

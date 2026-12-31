@@ -11,11 +11,12 @@ import {
   JobSearchParams
 } from '@/lib/api'
 
-export function useJobs(params?: JobSearchParams) {
+export function useJobs(params?: JobSearchParams, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['jobs', params],
     queryFn: () => jobsApi.list(params),
     staleTime: 10000,
+    enabled: options?.enabled ?? true,
   })
 }
 
