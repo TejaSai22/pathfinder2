@@ -65,7 +65,7 @@ async def create_application(
             detail="Job not found or not active"
         )
     
-    if job.deadline and job.deadline < datetime.utcnow():
+    if job.is_expired:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The application deadline for this job has passed"

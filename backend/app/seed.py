@@ -1,7 +1,7 @@
 from sqlalchemy import select, insert
 from app.database import AsyncSessionLocal
 from app.models import Skill, ONetOccupation, User, Profile, Job, UserRole, user_skills, job_skills, advisor_students, CareerDetail, LearningResource
-from app.services.onet_ingest import get_default_skills, get_default_it_occupations
+from app.services.onet_ingest import get_default_skills, load_it_occupations
 from app.auth import get_password_hash
 
 
@@ -24,7 +24,7 @@ async def seed_initial_data():
                 await db.flush()
                 skill_map[skill.name] = skill.id
             
-            occupations_data = get_default_it_occupations()
+            occupations_data = load_it_occupations()
             for occ_data in occupations_data:
                 occupation = ONetOccupation(
                     soc_code=occ_data["soc_code"],

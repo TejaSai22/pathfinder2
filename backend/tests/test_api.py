@@ -315,3 +315,137 @@ def test_invite_codes_gate_employer_and_advisor_signup(client, monkeypatch):
     assert register("advisor", "hire-unt-2027") == 403
     assert register("advisor", "advise-unt-2027") == 201
     assert register("student") == 201  # students never need a code
+
+
+# --- Match scores stay current -------------------------------------------------
+
+def my_scores(student):
+    return {a["job_id"]: a["match_score"] for a in student.get("/applications/my-applications").json()}
+
+
+def test_stored_match_scores_follow_skill_changes(client, employer):
+    student = new_user(client, "student")
+    assert student.put("/users/me/skills", json=[1]).status_code == 200
+    job = make_job(employer)  # requires skills 1 and 2, both technical
+    assert student.post("/applications", json={"job_id": job["id"]}).status_code == 201
+    assert my_scores(student)[job["id"]] == 50.0
+
+    # The student learns skill 2
+    assert student.put("/users/me/skills", json=[1, 2]).status_code == 200
+    assert my_scores(student)[job["id"]] == 100.0
+
+    # The proficiency editor is the other way skills change
+    r = student.put("/users/me/skills-with-proficiency", json={"skills": [{"skill_id": 2, "proficiency": 4}]})
+    assert r.status_code == 200
+    assert my_scores(student)[job["id"]] == 50.0
+
+    # The employer changes what the job needs
+    assert employer.put(f"/jobs/{job['id']}", json={"required_skill_ids": [2]}).status_code == 200
+    assert my_scores(student)[job["id"]] == 100.0
+    inbox = employer.get(f"/applications/job/{job['id']}").json()
+    assert [a["match_score"] for a in inbox] == [100.0]
+
+
+# --- Feed ordering and paging --------------------------------------------------
+
+def test_match_score_sort_and_filter_happen_before_paging(client):
+    employer = new_user(client, "employer")
+    student = new_user(client, "student")
+    rare_skill = max(s["id"] for s in client.get("/api/skills").json())
+    student.put("/users/me/skills", json=[rare_skill])
+
+    best = make_job(employer, required_skill_ids=[rare_skill])  # 100% for this student
+    newer = [make_job(employer, required_skill_ids=[1]) for _ in range(3)]  # 0%, and newer
+
+    # Default order is best match first, across all jobs, not just the newest page
+    assert [j["id"] for j in student.get("/jobs", params={"limit": 1}).json()] == [best["id"]]
+    second = student.get("/jobs", params={"limit": 1, "offset": 1}).json()
+    assert second and second[0]["id"] != best["id"]
+
+    top = student.get("/jobs", params={"min_match_score": 100, "limit": 5}).json()
+    assert [j["id"] for j in top] == [best["id"]]
+
+    newest = student.get("/jobs", params={"sort_by": "created_at", "limit": 1}).json()
+    assert newest[0]["id"] == newer[-1]["id"]
+
+
+# --- Deadlines use campus time -------------------------------------------------
+
+def test_deadline_is_compared_in_campus_time(monkeypatch):
+    from app.models import Job
+
+    # 5 hours from now in UTC, as a wall-clock time with no zone (how deadlines are stored)
+    deadline = datetime.utcnow() + timedelta(hours=5)
+    job = Job(deadline=deadline)
+
+    monkeypatch.setenv("APP_TIMEZONE", "Pacific/Kiritimati")  # UTC+14: that time has passed there
+    assert job.is_expired is True
+    monkeypatch.setenv("APP_TIMEZONE", "Pacific/Pago_Pago")  # UTC-11: still hours away
+    assert job.is_expired is False
+    monkeypatch.setenv("APP_TIMEZONE", "Not/AZone")  # bad setting falls back to UTC
+    assert job.is_expired is False
+
+
+def test_job_due_today_stays_open_all_day_on_campus(client, student, employer):
+    from app.timeutil import campus_now
+
+    end_of_today = campus_now().strftime("%Y-%m-%dT23:59:59")  # what the job form sends
+    job = make_job(employer, deadline=end_of_today)
+    assert job["is_expired"] is False
+    assert job["id"] in {j["id"] for j in student.get("/jobs", params={"limit": 100}).json()}
+    assert student.post("/applications", json={"job_id": job["id"]}).status_code == 201
+
+
+# --- O*NET occupations ---------------------------------------------------------
+
+def test_occupations_list_and_job_occupation_check(client, employer):
+    occupations = employer.get("/occupations").json()
+    codes = {o["soc_code"] for o in occupations}
+    assert "15-1252" in codes and all(c.startswith("15-") for c in codes)
+    assert client.get("/api/occupations").status_code == 401
+
+    assert make_job(employer, onet_soc_code="15-1252")["onet_soc_code"] == "15-1252"
+    r = employer.post("/jobs", json={"title": "Chef", "description": "x", "onet_soc_code": "35-1011"})
+    assert r.status_code == 400
+    job = make_job(employer)
+    assert employer.put(f"/jobs/{job['id']}", json={"onet_soc_code": "11-1011"}).status_code == 400
+
+
+def test_onet_import_adds_and_updates_without_duplicates(client):
+    from app.services.onet_ingest import import_occupations
+    from tests.conftest import run_on_test_db
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async def run(occupations):
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.pool import NullPool
+        from app.database import get_async_database_url
+        engine = create_async_engine(get_async_database_url(), poolclass=NullPool)
+        async with AsyncSession(engine) as db:
+            result = await import_occupations(db, occupations)
+            await db.commit()
+        await engine.dispose()
+        return result
+
+    import asyncio
+    data = [
+        {"soc_code": "15-1252", "title": "Software Developers", "description": "Updated text"},
+        {"soc_code": "15-1299.08", "title": "Computer Systems Engineers/Architects", "description": "New"},
+        {"soc_code": "11-1011", "title": "Chief Executives", "description": "Not IT"},
+    ]
+    assert asyncio.run(run(data)) == (1, 1)
+    assert asyncio.run(run(data)) == (0, 0)
+    rows = run_on_test_db(lambda c: dict(c.execute(text(
+        "SELECT soc_code, description FROM onet_occupations WHERE soc_code IN ('15-1252','15-1299.08','11-1011')"
+    )).all()))
+    assert rows == {"15-1252": "Updated text", "15-1299.08": "New"}
+
+
+def test_skill_gap_loads_for_every_job_in_the_feed(student, advisor):
+    jobs = student.get("/jobs", params={"limit": 100}).json()
+    assert jobs
+    for job in jobs:
+        assert student.get(f"/jobs/{job['id']}/skill-gap").status_code == 200, job["title"]
+        r = advisor.get(f"/jobs/{job['id']}/skill-gap", params={"user_id": student.id})
+        assert r.status_code == 200, job["title"]

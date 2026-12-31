@@ -140,7 +140,8 @@ class Job(Base):
 
     @property
     def is_expired(self) -> bool:
-        return self.deadline is not None and self.deadline < datetime.utcnow()
+        from app.timeutil import campus_now
+        return self.deadline is not None and self.deadline < campus_now()
 
 
 class Application(Base):

@@ -298,6 +298,24 @@ The application runs as a single unified service:
 cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload
 ```
 
+### Importing O*NET Data
+
+Jobs can be tagged with an IT occupation (SOC codes starting `15-`). A new
+database is seeded with 20 common ones. To use the full, current O*NET list:
+
+1. Download the database in **Text** format from
+   https://www.onetcenter.org/database.html (for example `db_30_0_text.zip`).
+2. Import it (run from `backend/`, with `DATABASE_URL` set):
+
+   ```bash
+   python -m app.services.onet_ingest path/to/db_30_0_text.zip
+   ```
+
+Only occupations whose code starts with `15-` are imported. Running it again
+updates changed titles and descriptions and never deletes or duplicates rows.
+O*NET 30.0 has 38 IT occupations, including specialties such as
+`15-1211.01` (Health Informatics Specialists).
+
 ### Database Migrations
 
 The schema is managed with Alembic (`backend/migrations/`). The app applies any
@@ -477,6 +495,8 @@ Frontend:
 | CORS_ORIGINS | Optional, comma-separated. Other sites allowed to call the API with the user's login. Not needed for the bundled frontend, which is same-origin. |
 | EMPLOYER_INVITE_CODE | Optional. If set, registering as an employer requires this code. Unset means open sign-up. |
 | ADVISOR_INVITE_CODE | Optional. If set, registering as an advisor requires this code. Unset means open sign-up. |
+| APP_TIMEZONE | Optional. Time zone job deadlines are in (default `America/Chicago`, UNT's). A job due on a date stays open until 11:59:59 PM there. |
+| ONET_DATA_PATH | Optional. The O*NET database download (zip, folder, or its `Occupation Data.txt`) to seed occupations from on first start. See "Importing O*NET Data". |
 
 ---
 

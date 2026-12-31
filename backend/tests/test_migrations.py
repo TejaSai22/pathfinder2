@@ -84,3 +84,33 @@ def test_downgrade_to_nothing_and_back_up():
     assert set(tables) <= {"alembic_version"}
     run_on_test_db(_migrate)
     assert run_on_test_db(version) == head_revision()
+
+
+def test_migration_0003_recalculates_stale_match_scores():
+    from alembic import command
+    from app.migrate import alembic_config
+
+    def upgrade(target):
+        def go(conn):
+            command.upgrade(alembic_config(conn), target)
+        return go
+
+    run_on_test_db(wipe_test_db)
+    run_on_test_db(upgrade("0002"))
+    setup = """
+        INSERT INTO users (id, email, password_hash, role, created_at, updated_at) VALUES
+            (1, 'e@x.com', 'x', 'EMPLOYER', now(), now()),
+            (2, 's@x.com', 'x', 'STUDENT', now(), now());
+        INSERT INTO skills (id, name, is_technical, created_at) VALUES
+            (1, 'Python', true, now()), (2, 'Communication', false, now());
+        INSERT INTO jobs (id, employer_id, title, description, is_active, created_at, updated_at)
+            VALUES (1, 1, 'Dev', 'd', true, now(), now());
+        INSERT INTO job_skills (job_id, skill_id) VALUES (1, 1), (1, 2);
+        INSERT INTO user_skills (user_id, skill_id) VALUES (2, 1);
+        INSERT INTO applications (id, job_id, applicant_id, status, match_score, created_at, updated_at)
+            VALUES (1, 1, 2, 'PENDING', 0, now(), now())
+    """
+    run_on_test_db(lambda c: [c.execute(text(stmt)) for stmt in setup.split(";")])
+    run_on_test_db(upgrade("head"))
+    score = run_on_test_db(lambda c: c.execute(text("SELECT match_score FROM applications WHERE id = 1")).scalar_one())
+    assert score == 66.7  # Python (tech, x2) matched; Communication (soft) missing: 2 / 3

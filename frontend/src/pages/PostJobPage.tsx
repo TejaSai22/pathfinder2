@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useCreateJob, useUpdateJob, useMyJobs, useSkills } from '@/hooks/useRealTime'
+import { useCreateJob, useUpdateJob, useMyJobs, useSkills, useOccupations } from '@/hooks/useRealTime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -10,11 +10,19 @@ import { Badge } from '@/components/ui/badge'
 import { Loader2, Check, ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+// YYYY-MM-DD in the browser's time zone (toISOString would give the UTC date,
+// which is already tomorrow on a US evening)
+function localDateString(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 export function PostJobPage() {
   const navigate = useNavigate()
   const { jobId } = useParams()
   const editingId = jobId ? Number(jobId) : null
   const { data: allSkills, isLoading: skillsLoading } = useSkills()
+  const { data: occupations } = useOccupations()
   const { data: myJobs, isLoading: myJobsLoading } = useMyJobs()
   const createJob = useCreateJob()
   const updateJob = useUpdateJob()
@@ -30,7 +38,8 @@ export function PostJobPage() {
     salary_max: '',
     job_type: 'Full-time',
     experience_level: 'Entry Level',
-    deadline: ''
+    deadline: '',
+    onet_soc_code: ''
   })
 
   const [selectedSkills, setSelectedSkills] = useState<number[]>([])
@@ -48,6 +57,7 @@ export function PostJobPage() {
       job_type: editingJob.job_type || 'Full-time',
       experience_level: editingJob.experience_level || 'Entry Level',
       deadline: editingJob.deadline ? editingJob.deadline.slice(0, 10) : '',
+      onet_soc_code: editingJob.onet_soc_code || '',
     })
     setSelectedSkills(editingJob.required_skills?.map(s => s.id) || [])
     setIsActive(editingJob.is_active)
@@ -67,6 +77,7 @@ export function PostJobPage() {
         experience_level: formData.experience_level,
         // A date-only deadline means "open through the end of that day"
         deadline: formData.deadline ? `${formData.deadline}T23:59:59` : null,
+        onet_soc_code: formData.onet_soc_code || null,
         required_skill_ids: selectedSkills
     }
     try {
@@ -220,12 +231,32 @@ export function PostJobPage() {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="onet_soc_code">Occupation (O*NET)</Label>
+              <select
+                id="onet_soc_code"
+                value={formData.onet_soc_code}
+                onChange={(e) => setFormData({ ...formData, onet_soc_code: e.target.value })}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              >
+                <option value="">Not specified</option>
+                {occupations?.map(occ => (
+                  <option key={occ.soc_code} value={occ.soc_code}>
+                    {occ.title} ({occ.soc_code})
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Optional. The IT occupation this role falls under.
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="deadline">Application Deadline</Label>
               <Input
                 id="deadline"
                 type="date"
                 value={formData.deadline}
-                min={editingId ? undefined : new Date().toISOString().split('T')[0]}
+                min={editingId ? undefined : localDateString(new Date())}
                 onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
               />
               <p className="text-xs text-muted-foreground">

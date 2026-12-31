@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useStudents, useStudent, useStudentApplications, useStudentNotes, useCreateNote, useSkillGap, useJobs, useAnalyticsOverview, useSkillDemand, useApplicationTrends, useStudentPerformance, useTopEmployers } from '@/hooks/useRealTime'
+import { useStudents, useStudent, useStudentApplications, useStudentNotes, useCreateNote, useJobs, useAnalyticsOverview, useSkillDemand, useApplicationTrends, useStudentPerformance, useTopEmployers } from '@/hooks/useRealTime'
 import { useAuth } from '@/hooks/useAuth'
 import { EntityCard } from '@/components/shared/EntityCard'
-import { SkillGapChart } from '@/components/shared/SkillGapChart'
+import { JobFeed } from '@/components/shared/JobFeed'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
@@ -10,14 +10,13 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Loader2, ArrowLeft, MessageSquare, GraduationCap, Target, FileText, BarChart3, TrendingUp, Users, Briefcase, Award } from 'lucide-react'
-import { UserWithStats, JobWithMatch } from '@/lib/api'
+import { UserWithStats } from '@/lib/api'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 
 export function AdvisorDashboard() {
   const { user } = useAuth()
   const { data: students, isLoading: studentsLoading } = useStudents()
   const [selectedStudent, setSelectedStudent] = useState<UserWithStats | null>(null)
-  const [selectedJob, setSelectedJob] = useState<JobWithMatch | null>(null)
   const [showNoteModal, setShowNoteModal] = useState(false)
   const [noteContent, setNoteContent] = useState('')
   const [noteType, setNoteType] = useState('general')
@@ -25,11 +24,10 @@ export function AdvisorDashboard() {
   const { data: studentDetail } = useStudent(selectedStudent?.id || 0)
   const { data: studentApplications } = useStudentApplications(selectedStudent?.id || 0)
   const { data: studentNotes } = useStudentNotes(selectedStudent?.id || 0)
-  const { data: jobs } = useJobs(
+  const { data: jobs, isLoading: jobsLoading } = useJobs(
     selectedStudent ? { student_id: selectedStudent.id, sort_by: 'match_score' } : undefined,
     { enabled: !!selectedStudent }
   )
-  const { data: skillGap } = useSkillGap(selectedJob?.id || 0, selectedStudent?.id)
   const createNote = useCreateNote()
   // Analytics hooks must run on every render, before the Shadow Mode early return
   const { data: overview } = useAnalyticsOverview()
@@ -37,6 +35,8 @@ export function AdvisorDashboard() {
   const { data: applicationTrends } = useApplicationTrends()
   const { data: studentPerformance } = useStudentPerformance()
   const { data: topEmployers } = useTopEmployers(5)
+
+  const appliedJobIds = new Set(studentApplications?.map(a => a.job_id) || [])
 
   const handleCreateNote = async () => {
     if (!selectedStudent || !noteContent.trim()) return
@@ -57,13 +57,10 @@ export function AdvisorDashboard() {
 
   if (selectedStudent) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6 pb-24">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="sm" onClick={() => {
-              setSelectedStudent(null)
-              setSelectedJob(null)
-            }}>
+            <Button variant="ghost" size="sm" onClick={() => setSelectedStudent(null)}>
               <ArrowLeft className="w-4 h-4 mr-2" />
               Back to Students
             </Button>
@@ -74,10 +71,6 @@ export function AdvisorDashboard() {
               <p className="text-muted-foreground">{selectedStudent.email}</p>
             </div>
           </div>
-          <Button onClick={() => setShowNoteModal(true)} className="gap-2">
-            <MessageSquare className="w-4 h-4" />
-            Add Guidance Note
-          </Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -117,50 +110,28 @@ export function AdvisorDashboard() {
           </Card>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="space-y-4">
-            <h2 className="text-xl font-semibold flex items-center gap-2">
-              <Target className="w-5 h-5" />
-              Student's Job Feed (Shadow Mode)
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Viewing the job feed as the student sees it
-            </p>
-            
-            <div className="space-y-4 max-h-[500px] overflow-y-auto">
-              {jobs?.slice(0, 10).map(job => (
-                <EntityCard
-                  key={job.id}
-                  type="job"
-                  title={job.title}
-                  description={job.description}
-                  matchScore={job.match_score}
-                  location={job.location}
-                  skills={job.required_skills?.slice(0, 4)}
-                  onClick={() => setSelectedJob(job)}
-                  className={selectedJob?.id === job.id ? 'ring-2 ring-primary' : ''}
-                />
-              ))}
+        <JobFeed
+          jobs={jobs}
+          isLoading={jobsLoading}
+          viewer="advisor"
+          candidateId={selectedStudent.id}
+          feedHeader={
+            <div>
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Target className="w-5 h-5" />
+                Student's Job Feed (Shadow Mode)
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Viewing the job feed as the student sees it
+              </p>
             </div>
-          </div>
-
-          <div className="space-y-4">
-            <h2 className="text-xl font-semibold">Skill Gap Analysis</h2>
-            {selectedJob && skillGap ? (
-              <SkillGapChart 
-                data={skillGap} 
-                title={`Match: ${selectedJob.title}`}
-              />
-            ) : (
-              <Card className="p-6 text-center text-muted-foreground h-96 flex items-center justify-center">
-                <div>
-                  <p className="mb-2">Select a job to see the student's skill gap</p>
-                  <p className="text-sm">Click on any job to visualize their match</p>
-                </div>
-              </Card>
-            )}
-          </div>
-        </div>
+          }
+          renderActions={(job) =>
+            appliedJobIds.has(job.id) ? (
+              <Badge variant="secondary">Applied</Badge>
+            ) : null
+          }
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="space-y-4">
@@ -226,6 +197,15 @@ export function AdvisorDashboard() {
             )}
           </div>
         </div>
+
+        <Button
+          onClick={() => setShowNoteModal(true)}
+          size="lg"
+          className="fixed bottom-6 right-6 z-40 gap-2 rounded-full shadow-lg"
+        >
+          <MessageSquare className="w-5 h-5" />
+          Add Guidance Note
+        </Button>
 
         <Dialog open={showNoteModal} onOpenChange={setShowNoteModal}>
           <DialogContent>

@@ -557,6 +557,7 @@ export function EmployerDashboard() {
               <SkillGapChart 
                 data={skillGap} 
                 title={`${selectedApplicant.applicant?.profile?.first_name || 'Applicant'}'s Skills`}
+                candidateLabel="Applicant's Skills"
               />
             ) : (
               <Card className="p-6 text-center text-muted-foreground h-96 flex items-center justify-center">

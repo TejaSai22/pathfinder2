@@ -100,3 +100,67 @@ def test_agile_scrum_is_a_soft_skill():
     from app.services.onet_ingest import get_default_skills
     skills = {s["name"]: s for s in get_default_skills()}
     assert skills["Agile/Scrum"]["is_technical"] is False
+
+
+# --- O*NET file parsing ---------------------------------------------------------
+
+ONET_SAMPLE = (
+    "O*NET-SOC Code\tTitle\tDescription\n"
+    "11-1011.00\tChief Executives\tDetermine and formulate policies.\n"
+    "15-1252.00\tSoftware Developers\tResearch, design, and develop software.\n"
+    "15-1211.01\tHealth Informatics Specialists\tApply informatics to health care.\n"
+    "29-1141.00\tRegistered Nurses\tAssess patient health problems.\n"
+)
+
+
+def test_onet_parser_keeps_only_it_and_normalizes_codes():
+    from app.services.onet_ingest import parse_occupation_data
+    occupations = parse_occupation_data(ONET_SAMPLE)
+    assert [o["soc_code"] for o in occupations] == ["15-1252", "15-1211.01"]
+    assert occupations[0]["title"] == "Software Developers"
+
+
+def test_onet_loader_reads_zip_folder_or_file(tmp_path):
+    import zipfile
+    from app.services.onet_ingest import load_onet_occupations
+
+    folder = tmp_path / "db_30_0_text"
+    folder.mkdir()
+    data_file = folder / "Occupation Data.txt"
+    data_file.write_text(ONET_SAMPLE, encoding="utf-8")
+    archive = tmp_path / "db_30_0_text.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.write(data_file, "db_30_0_text/Occupation Data.txt")
+
+    for source in (data_file, tmp_path, archive):
+        assert len(load_onet_occupations(source)) == 2, source
+
+
+def test_onet_parser_rejects_other_files():
+    from app.services.onet_ingest import parse_occupation_data
+    with pytest.raises(ValueError):
+        parse_occupation_data("O*NET-SOC Code\tExample\n15-1252.00\tPython\n")
+
+
+def test_seeding_uses_onet_file_when_configured(tmp_path, monkeypatch):
+    from app.services.onet_ingest import load_it_occupations
+    monkeypatch.delenv("ONET_DATA_PATH", raising=False)
+    assert len(load_it_occupations()) == 20
+    data_file = tmp_path / "Occupation Data.txt"
+    data_file.write_text(ONET_SAMPLE, encoding="utf-8")
+    monkeypatch.setenv("ONET_DATA_PATH", str(data_file))
+    assert [o["soc_code"] for o in load_it_occupations()] == ["15-1252", "15-1211.01"]
+
+
+def test_skill_gap_with_a_soft_skill_the_job_does_not_need():
+    # Regression: is_technical came out as None, and the skill-gap API returned 500
+    from app.schemas import SkillGapAnalysis
+    from app.services.ml_service import SkillData, get_skill_gap_analysis
+
+    candidate = [SkillData(1, "Python", True), SkillData(2, "Agile/Scrum", False)]
+    job = [SkillData(1, "Python", True), SkillData(3, "Docker", True)]
+    analysis = get_skill_gap_analysis(candidate, job)
+    radar = {row["skill"]: row for row in analysis["radar_data"]}
+    assert radar["Agile/Scrum"]["is_technical"] is False
+    assert radar["Python"]["matched"] is True and radar["Docker"]["matched"] is False
+    SkillGapAnalysis(**analysis)  # validates

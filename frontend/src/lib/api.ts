@@ -86,7 +86,7 @@ export interface Job {
   salary_max?: number
   job_type?: string
   experience_level?: string
-  onet_soc_code?: string
+  onet_soc_code?: string | null
   deadline?: string | null
   is_active: boolean
   is_expired?: boolean
@@ -410,6 +410,17 @@ export const notificationsApi = {
   
   markAllAsRead: () =>
     fetchApi('/notifications/read-all', { method: 'PUT' }),
+}
+
+export interface Occupation {
+  id: number
+  soc_code: string
+  title: string
+  description?: string | null
+}
+
+export const occupationsApi = {
+  list: () => fetchApi<Occupation[]>('/occupations'),
 }
 
 export const careersApi = {

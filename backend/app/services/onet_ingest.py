@@ -6,9 +6,22 @@ strictly filtering to only include IT/Computer occupations.
 
 Rule: Only ingest occupations where SOC_Code starts with '15-'
 (Computer and Mathematical Occupations).
+
+Real data: download the O*NET database ("Text" format) from
+https://www.onetcenter.org/database.html and either
+  * import it into an existing database:
+        python -m app.services.onet_ingest path/to/db_30_0_text.zip
+  * or set ONET_DATA_PATH to that zip (or its folder, or its
+    "Occupation Data.txt") before the first start, and seeding uses it.
+Without it, a built-in list of 20 IT occupations is used.
 """
 
-from typing import List, Dict, Optional
+import csv
+import io
+import os
+import zipfile
+from pathlib import Path
+from typing import List, Dict, Optional, Tuple, Union
 from dataclasses import dataclass
 
 
@@ -162,3 +175,105 @@ def get_skills_by_category(category: str) -> List[Dict]:
 def get_skill_categories() -> List[str]:
     """Get unique skill categories."""
     return list(set(s.get("category", "Other") for s in IT_SKILLS))
+
+
+# --- Importing the official O*NET files ---------------------------------------
+
+OCCUPATION_FILE = "Occupation Data.txt"
+
+
+def normalize_soc_code(onet_soc_code: str) -> str:
+    """O*NET writes "15-1252.00"; a ".00" code is the base SOC occupation, which
+    is how jobs and the built-in list refer to it ("15-1252"). Specialties such
+    as "15-1211.01" keep their suffix."""
+    code = onet_soc_code.strip()
+    return code[:-3] if code.endswith(".00") else code
+
+
+def _read_occupation_text(path: Union[str, Path]) -> str:
+    path = Path(path)
+    if path.is_dir():
+        matches = list(path.rglob(OCCUPATION_FILE))
+        if not matches:
+            raise FileNotFoundError(f"No '{OCCUPATION_FILE}' under {path}")
+        return matches[0].read_text(encoding="utf-8-sig")
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            names = [n for n in archive.namelist() if n.rsplit("/", 1)[-1] == OCCUPATION_FILE]
+            if not names:
+                raise FileNotFoundError(f"No '{OCCUPATION_FILE}' in {path}")
+            return archive.read(names[0]).decode("utf-8-sig")
+    return path.read_text(encoding="utf-8-sig")
+
+
+def parse_occupation_data(text: str) -> List[Dict]:
+    """Parse O*NET's tab-separated Occupation Data file, keeping IT occupations only."""
+    reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+    required = {"O*NET-SOC Code", "Title", "Description"}
+    if not reader.fieldnames or not required.issubset(reader.fieldnames):
+        raise ValueError(f"Not an O*NET Occupation Data file: expected columns {sorted(required)}")
+    occupations = []
+    for row in reader:
+        code = (row.get("O*NET-SOC Code") or "").strip()
+        if not is_it_occupation(code):
+            continue
+        occupations.append({
+            "soc_code": normalize_soc_code(code),
+            "title": (row.get("Title") or "").strip(),
+            "description": (row.get("Description") or "").strip() or None,
+        })
+    return occupations
+
+
+def load_onet_occupations(path: Union[str, Path]) -> List[Dict]:
+    """IT occupations from an O*NET download: the zip, its folder, or the file."""
+    return parse_occupation_data(_read_occupation_text(path))
+
+
+def load_it_occupations() -> List[Dict]:
+    """Occupations for seeding: the O*NET file named by ONET_DATA_PATH, if set."""
+    data_path = os.environ.get("ONET_DATA_PATH", "").strip()
+    if data_path:
+        return load_onet_occupations(data_path)
+    return get_default_it_occupations()
+
+
+async def import_occupations(db, occupations: List[Dict]) -> Tuple[int, int]:
+    """Add new occupations and update changed ones. Returns (added, updated).
+
+    Never deletes: jobs may still refer to an occupation O*NET has retired.
+    The caller commits.
+    """
+    from sqlalchemy import select
+    from app.models import ONetOccupation
+
+    existing = {o.soc_code: o for o in (await db.execute(select(ONetOccupation))).scalars().all()}
+    added = updated = 0
+    for occ in filter_it_occupations(occupations):
+        current = existing.get(occ["soc_code"])
+        if current is None:
+            db.add(ONetOccupation(soc_code=occ["soc_code"], title=occ["title"], description=occ.get("description")))
+            added += 1
+        elif (current.title, current.description) != (occ["title"], occ.get("description")):
+            current.title, current.description = occ["title"], occ.get("description")
+            updated += 1
+    return added, updated
+
+
+async def _import_from_cli(path: str) -> None:
+    from app.database import AsyncSessionLocal
+
+    occupations = load_onet_occupations(path)
+    async with AsyncSessionLocal() as db:
+        added, updated = await import_occupations(db, occupations)
+        await db.commit()
+    print(f"O*NET import: {len(occupations)} IT occupations in file; {added} added, {updated} updated.")
+
+
+if __name__ == "__main__":
+    import asyncio
+    import sys
+
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python -m app.services.onet_ingest <O*NET zip, folder or 'Occupation Data.txt'>")
+    asyncio.run(_import_from_cli(sys.argv[1]))

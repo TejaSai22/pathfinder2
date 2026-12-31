@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func
 from sqlalchemy.orm import selectinload
 from app.database import get_db
-from app.models import User, Job, Skill, Application, UserRole, advisor_students
+from app.models import User, Job, Skill, Application, UserRole, ONetOccupation, advisor_students
 from app.schemas import (
     JobCreate,
     JobUpdate,
@@ -14,6 +14,8 @@ from app.schemas import (
     SkillGapAnalysis
 )
 from app.auth import get_current_user, require_employer
+from app.timeutil import campus_now
+from app.services.match_scores import refresh_match_scores
 from app.services.ml_service import (
     SkillData,
     calculate_weighted_match,
@@ -25,6 +27,18 @@ router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
 def skill_to_skill_data(skill: Skill) -> SkillData:
     return SkillData(id=skill.id, name=skill.name, is_technical=skill.is_technical)
+
+
+async def check_occupation_code(db: AsyncSession, soc_code: Optional[str]) -> None:
+    """Jobs may only be tagged with an imported IT (SOC 15-) occupation."""
+    if not soc_code:
+        return
+    found = await db.execute(select(ONetOccupation.id).where(ONetOccupation.soc_code == soc_code))
+    if found.first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown IT occupation code: {soc_code}"
+        )
 
 
 @router.get("", response_model=List[JobWithMatch])
@@ -41,7 +55,7 @@ async def list_jobs(
     experience_level: Optional[str] = Query(None, description="Experience level: entry, mid, senior"),
     job_type: Optional[str] = Query(None, description="Job type: full-time, part-time, contract, internship"),
     min_match_score: Optional[int] = Query(None, description="Minimum match score (0-100)"),
-    sort_by: Optional[str] = Query("created_at", description="Sort by: created_at, match_score, salary"),
+    sort_by: Optional[str] = Query("match_score", description="Sort by: match_score (default), created_at, salary"),
     sort_order: Optional[str] = Query("desc", description="Sort order: asc, desc"),
     student_id: Optional[int] = Query(None, description="Advisor only: score jobs against this assigned student's skills (Shadow Mode)")
 ):
@@ -74,7 +88,7 @@ async def list_jobs(
         # The feed only shows jobs students can still apply to
         query = query.where(
             Job.is_active == True,
-            (Job.deadline.is_(None)) | (Job.deadline >= datetime.utcnow())
+            (Job.deadline.is_(None)) | (Job.deadline >= campus_now())
         )
     
     if search:
@@ -98,17 +112,20 @@ async def list_jobs(
     if job_type:
         query = query.where(Job.job_type.ilike(f"%{job_type}%"))
     
+    descending = sort_order != "asc"
     if sort_by == "salary":
-        order_col = Job.salary_max if sort_order == "desc" else Job.salary_min
+        order_col = Job.salary_max if descending else Job.salary_min
+        order_col = order_col.desc().nullslast() if descending else order_col.asc().nullslast()
     else:
-        order_col = Job.created_at
-    
-    if sort_order == "asc":
-        query = query.order_by(order_col.asc())
-    else:
-        query = query.order_by(order_col.desc())
-    
-    query = query.limit(limit).offset(offset)
+        order_col = Job.created_at.desc() if descending else Job.created_at.asc()
+    query = query.order_by(order_col, Job.id.desc())
+
+    # Match scores are computed here, not in SQL, so sorting or filtering by
+    # them has to see every matching job before the page is cut. Otherwise
+    # page 1 holds the best of the newest 50 jobs, not the best 50 jobs.
+    scores_decide_page = sort_by == "match_score" or min_match_score is not None
+    if not scores_decide_page:
+        query = query.limit(limit).offset(offset)
     result = await db.execute(query)
     jobs = result.scalars().all()
     
@@ -155,12 +172,11 @@ async def list_jobs(
             jobs_with_match.append(job_data)
     
     if sort_by == "match_score":
-        jobs_with_match.sort(key=lambda x: x.match_score, reverse=(sort_order == "desc"))
-    elif sort_by == "salary":
-        jobs_with_match.sort(key=lambda x: x.salary_max or 0, reverse=(sort_order == "desc"))
-    else:
-        jobs_with_match.sort(key=lambda x: x.match_score, reverse=True)
-    
+        # Stable sort: equal scores keep the newest-first order from SQL
+        jobs_with_match.sort(key=lambda x: x.match_score, reverse=descending)
+    if scores_decide_page:
+        jobs_with_match = jobs_with_match[offset:offset + limit]
+
     return jobs_with_match
 
 
@@ -195,6 +211,7 @@ async def create_job(
     current_user: User = Depends(require_employer),
     db: AsyncSession = Depends(get_db)
 ):
+    await check_occupation_code(db, job_data.onet_soc_code)
     skill_result = await db.execute(
         select(Skill).where(Skill.id.in_(job_data.required_skill_ids))
     )
@@ -296,8 +313,11 @@ async def update_job(
         )
     
     update_data = job_data.model_dump(exclude_unset=True)
+    if "onet_soc_code" in update_data:
+        await check_occupation_code(db, update_data["onet_soc_code"])
     
-    if "required_skill_ids" in update_data:
+    skills_changed = "required_skill_ids" in update_data
+    if skills_changed:
         skill_ids = update_data.pop("required_skill_ids")
         skill_result = await db.execute(select(Skill).where(Skill.id.in_(skill_ids)))
         job.required_skills = list(skill_result.scalars().all())
@@ -305,6 +325,9 @@ async def update_job(
     for field, value in update_data.items():
         setattr(job, field, value)
     
+    if skills_changed:
+        await db.flush()
+        await refresh_match_scores(db, job_id=job.id)
     await db.commit()
     await db.refresh(job)
     return job

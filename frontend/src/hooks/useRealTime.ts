@@ -6,6 +6,7 @@ import {
   skillsApi, 
   notesApi,
   careersApi,
+  occupationsApi,
   interviewsApi,
   analyticsApi,
   JobSearchParams,
@@ -203,6 +204,14 @@ export function useUpdateSkills() {
       queryClient.invalidateQueries({ queryKey: ['users', 'me'] })
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
     },
+  })
+}
+
+export function useOccupations() {
+  return useQuery({
+    queryKey: ['occupations'],
+    queryFn: occupationsApi.list,
+    staleTime: 10 * 60 * 1000,
   })
 }
 

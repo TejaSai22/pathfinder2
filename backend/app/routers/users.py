@@ -20,6 +20,7 @@ from app.schemas import (
     ProfileCompletionResponse
 )
 from app.auth import get_current_user, require_advisor
+from app.services.match_scores import refresh_match_scores
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -220,6 +221,8 @@ async def update_my_skills(
     user = result.scalar_one()
     
     user.skills = list(skills)
+    await db.flush()
+    await refresh_match_scores(db, user_id=current_user.id)
     await db.commit()
     
     return skills
@@ -251,6 +254,7 @@ async def update_my_skills_with_proficiency(
                 )
             )
     
+    await refresh_match_scores(db, user_id=current_user.id)
     await db.commit()
     
     result = await db.execute(
