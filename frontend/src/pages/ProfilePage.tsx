@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
-import { useSkills, useUpdateProfile, useSkillsWithProficiency, useUpdateSkillsWithProficiency, useUploadResume, useDeleteResume } from '@/hooks/useRealTime'
+import { useSkills, useUpdateProfile, useSkillsWithProficiency, useUpdateSkillsWithProficiency, useUploadResume, useDeleteResume, useMyNotes } from '@/hooks/useRealTime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Loader2, Save, Check, Star, X, Upload, FileText, Trash2 } from 'lucide-react'
+import { Loader2, Save, Check, Star, X, Upload, FileText, Trash2, MessageSquare } from 'lucide-react'
 import { SkillWithProficiency } from '@/lib/api'
 
 export function ProfilePage() {
@@ -19,6 +19,8 @@ export function ProfilePage() {
   const uploadResume = useUploadResume()
   const deleteResume = useDeleteResume()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const isStudent = user?.role === 'student'
+  const { data: advisorNotes } = useMyNotes()
 
   const [formData, setFormData] = useState({
     first_name: '',
@@ -150,6 +152,31 @@ export function ProfilePage() {
         <h1 className="text-3xl font-bold">Your Profile</h1>
         <p className="text-muted-foreground">Update your information to improve job matches</p>
       </div>
+
+      {isStudent && advisorNotes && advisorNotes.length > 0 && (
+        <Card id="advisor-guidance">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquare className="w-5 h-5" />
+              Guidance from your advisor
+            </CardTitle>
+            <CardDescription>Recommendations your advisor has added for you</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {advisorNotes.map(note => (
+              <div key={note.id} className="rounded-md border p-3">
+                <div className="flex items-center justify-between mb-1">
+                  <Badge variant="outline">{note.note_type.replace(/_/g, ' ')}</Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(note.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+                <p className="text-sm whitespace-pre-wrap">{note.content}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

@@ -87,8 +87,10 @@ export interface Job {
   job_type?: string
   experience_level?: string
   onet_soc_code?: string
-  deadline?: string
+  deadline?: string | null
   is_active: boolean
+  is_expired?: boolean
+  application_count?: number
   created_at: string
   updated_at: string
   required_skills: Skill[]

@@ -119,6 +119,7 @@ class JobResponse(JobBase):
     updated_at: datetime
     required_skills: List[SkillResponse] = []
     is_expired: bool = False
+    application_count: int = 0
 
     class Config:
         from_attributes = True

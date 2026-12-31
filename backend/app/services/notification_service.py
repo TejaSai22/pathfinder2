@@ -80,7 +80,7 @@ async def notify_interview_scheduled(
         notification_type=NotificationType.INTERVIEW_SCHEDULED,
         title="Interview Scheduled",
         message=f"Your interview for '{job_title}' has been scheduled for {interview_date.strftime('%B %d, %Y at %I:%M %p')}.",
-        link=f"/applications"
+        link="/interviews"
     )
 
 

@@ -1,7 +1,8 @@
+from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, func
 from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.models import User, Job, Skill, Application, UserRole, advisor_students
@@ -70,7 +71,11 @@ async def list_jobs(
     )
     
     if active_only:
-        query = query.where(Job.is_active == True)
+        # The feed only shows jobs students can still apply to
+        query = query.where(
+            Job.is_active == True,
+            (Job.deadline.is_(None)) | (Job.deadline >= datetime.utcnow())
+        )
     
     if search:
         search_term = f"%{search.lower()}%"
@@ -135,6 +140,7 @@ async def list_jobs(
             experience_level=job.experience_level,
             onet_soc_code=job.onet_soc_code,
             deadline=job.deadline,
+            is_expired=job.is_expired,
             is_active=job.is_active,
             created_at=job.created_at,
             updated_at=job.updated_at,
@@ -169,7 +175,18 @@ async def get_my_jobs(
         .where(Job.employer_id == current_user.id)
         .order_by(Job.created_at.desc())
     )
-    return result.scalars().all()
+    jobs = result.scalars().all()
+
+    count_result = await db.execute(
+        select(Application.job_id, func.count(Application.id))
+        .where(Application.job_id.in_([j.id for j in jobs]))
+        .group_by(Application.job_id)
+    )
+    counts = dict(count_result.all())
+    return [
+        JobResponse.model_validate(job).model_copy(update={"application_count": counts.get(job.id, 0)})
+        for job in jobs
+    ]
 
 
 @router.post("", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
@@ -245,6 +262,7 @@ async def get_job(
         experience_level=job.experience_level,
         onet_soc_code=job.onet_soc_code,
         deadline=job.deadline,
+        is_expired=job.is_expired,
         is_active=job.is_active,
         created_at=job.created_at,
         updated_at=job.updated_at,

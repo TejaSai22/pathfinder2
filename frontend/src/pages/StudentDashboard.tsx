@@ -258,7 +258,7 @@ export function StudentDashboard() {
                   salary={{ min: job.salary_min, max: job.salary_max }}
                   jobType={job.job_type}
                   experienceLevel={job.experience_level}
-                  deadline={job.deadline}
+                  deadline={job.deadline || undefined}
                   skills={job.required_skills}
                   onClick={() => setSelectedJob(job)}
                   className={selectedJob?.id === job.id ? 'ring-2 ring-primary' : ''}

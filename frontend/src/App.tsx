@@ -106,6 +106,15 @@ function App() {
           </ProtectedRoute>
         }
       />
+
+      <Route
+        path="/jobs/:jobId/edit"
+        element={
+          <ProtectedRoute>
+            <PostJobPage />
+          </ProtectedRoute>
+        }
+      />
       
       <Route
         path="/students"

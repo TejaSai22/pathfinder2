@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from typing import List, Optional
 from sqlalchemy import Integer, String, Boolean, Text, DateTime, ForeignKey, Enum, Table, Column
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, backref
 from app.database import Base
 
 
@@ -138,6 +138,10 @@ class Job(Base):
     required_skills: Mapped[List["Skill"]] = relationship("Skill", secondary=job_skills, back_populates="jobs")
     applications: Mapped[List["Application"]] = relationship("Application", back_populates="job", cascade="all, delete-orphan")
 
+    @property
+    def is_expired(self) -> bool:
+        return self.deadline is not None and self.deadline < datetime.utcnow()
+
 
 class Application(Base):
     __tablename__ = "applications"
@@ -197,7 +201,12 @@ class Interview(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    application: Mapped["Application"] = relationship("Application", backref="interviews")
+    application: Mapped["Application"] = relationship(
+        "Application",
+        # Interviews belong to their application: delete them with it instead
+        # of trying to set application_id to NULL (it's NOT NULL).
+        backref=backref("interviews", cascade="all, delete-orphan", passive_deletes=True),
+    )
 
 
 class ONetOccupation(Base):

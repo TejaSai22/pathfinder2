@@ -12,20 +12,20 @@ export function NotificationsDropdown() {
   const { data: notifications = [] } = useQuery({
     queryKey: ['notifications'],
     queryFn: notificationsApi.list,
-    refetchInterval: 30000,
+    refetchInterval: 10000,
   })
 
   const { data: unreadData } = useQuery({
-    queryKey: ['notifications-unread'],
+    queryKey: ['notifications', 'unread'],
     queryFn: notificationsApi.getUnreadCount,
-    refetchInterval: 30000,
+    refetchInterval: 10000,
   })
 
   const markAsReadMutation = useMutation({
     mutationFn: notificationsApi.markAsRead,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
-      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread'] })
     },
   })
 
@@ -33,7 +33,7 @@ export function NotificationsDropdown() {
     mutationFn: notificationsApi.markAllAsRead,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
-      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread'] })
     },
   })
 

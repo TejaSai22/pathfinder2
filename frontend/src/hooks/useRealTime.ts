@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, QueryClient } from '@tanstack/react-query'
 import { 
   jobsApi, 
   applicationsApi, 
@@ -8,8 +8,41 @@ import {
   careersApi,
   interviewsApi,
   analyticsApi,
-  JobSearchParams
+  JobSearchParams,
+  Application
 } from '@/lib/api'
+
+/**
+ * How often views that another user can change are re-fetched while they're
+ * on screen (applications, interviews, notes, notifications). React Query
+ * pauses this while the tab is hidden, and also re-fetches on window focus.
+ */
+export const LIVE_REFETCH_MS = 5000
+
+/**
+ * Write a status change straight into every cached application list, so the
+ * change shows the moment it's clicked. Returns the previous cache entries so
+ * the change can be rolled back if the request fails.
+ */
+async function applyStatusOptimistically(
+  queryClient: QueryClient,
+  applicationIds: number[],
+  status: string
+) {
+  await queryClient.cancelQueries({ queryKey: ['applications'] })
+  const previous = queryClient.getQueriesData<Application[]>({ queryKey: ['applications'] })
+  const ids = new Set(applicationIds)
+  queryClient.setQueriesData<Application[]>({ queryKey: ['applications'] }, (old) =>
+    Array.isArray(old)
+      ? old.map(app => (ids.has(app.id) ? { ...app, status: status as Application['status'] } : app))
+      : old
+  )
+  return previous
+}
+
+function rollback(queryClient: QueryClient, previous?: [readonly unknown[], Application[] | undefined][]) {
+  previous?.forEach(([key, data]) => queryClient.setQueryData(key, data))
+}
 
 export function useJobs(params?: JobSearchParams, options?: { enabled?: boolean }) {
   return useQuery({
@@ -80,6 +113,7 @@ export function useMyApplications() {
     queryKey: ['applications', 'my'],
     queryFn: applicationsApi.getMyApplications,
     staleTime: 5000,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 
@@ -89,6 +123,7 @@ export function useJobApplications(jobId: number) {
     queryFn: () => applicationsApi.getJobApplications(jobId),
     enabled: !!jobId,
     staleTime: 5000,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 
@@ -108,7 +143,11 @@ export function useUpdateApplicationStatus() {
   return useMutation({
     mutationFn: ({ applicationId, status, feedbackNotes }: { applicationId: number; status: string; feedbackNotes?: string }) =>
       applicationsApi.updateStatusWithFeedback(applicationId, status, feedbackNotes),
-    onSuccess: () => {
+    onMutate: async ({ applicationId, status }) => ({
+      previous: await applyStatusOptimistically(queryClient, [applicationId], status),
+    }),
+    onError: (_err, _vars, context) => rollback(queryClient, context?.previous),
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['applications'] })
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
@@ -120,6 +159,7 @@ export function useStudentApplications(studentId: number) {
     queryKey: ['applications', 'student', studentId],
     queryFn: () => applicationsApi.getStudentApplications(studentId),
     enabled: !!studentId,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 
@@ -127,7 +167,11 @@ export function useBulkUpdateApplications() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: applicationsApi.bulkUpdate,
-    onSuccess: () => {
+    onMutate: async (data: Parameters<typeof applicationsApi.bulkUpdate>[0]) => ({
+      previous: await applyStatusOptimistically(queryClient, data.application_ids, data.status),
+    }),
+    onError: (_err, _vars, context) => rollback(queryClient, context?.previous),
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['applications'] })
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
@@ -237,6 +281,7 @@ export function useStudentNotes(studentId: number) {
     queryKey: ['notes', 'student', studentId],
     queryFn: () => notesApi.getStudentNotes(studentId),
     enabled: !!studentId,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 
@@ -254,6 +299,7 @@ export function useMyNotes() {
   return useQuery({
     queryKey: ['notes', 'my'],
     queryFn: notesApi.getMyNotes,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 
@@ -269,7 +315,8 @@ export function useInterviews() {
   return useQuery({
     queryKey: ['interviews'],
     queryFn: interviewsApi.list,
-    staleTime: 10000,
+    staleTime: 5000,
+    refetchInterval: LIVE_REFETCH_MS,
   })
 }
 

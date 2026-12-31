@@ -97,7 +97,7 @@ Pathfinder v2 is a comprehensive career matching platform designed specifically 
 #### 10. Skill Proficiency Ratings
 - 1-5 star rating system for user skills
 - Visual star display on skill badges
-- Proficiency levels affect matching algorithm weighting
+- Ratings are shown on the profile; match scores use the spec's weighted formula (technical 2x, soft 1x) and don't factor in proficiency
 - Students can update ratings from profile
 
 #### 11. Resume Upload
@@ -165,7 +165,7 @@ Comprehensive analytics accessible via "Analytics" tab:
 - **Skill Demand Chart**: Horizontal bar chart showing most requested skills
   - Color-coded: Blue for technical, Green for soft skills
 - **Application Status Distribution**: Pie chart showing status breakdown
-  - Pending, Reviewing, Interview, Accepted, Rejected
+  - Pending, Reviewed, Interview, Accepted, Rejected
 
 **Performance Tables:**
 - **Student Performance**: Ranked list showing:
@@ -186,7 +186,7 @@ Multi-select functionality for efficient application management:
 - Visual indicator showing number of selected applications
 
 **Bulk Action Toolbar (appears when selections active):**
-- **Mark as Reviewing**: Set all selected to "reviewing" status
+- **Mark as Reviewed**: Set all selected to "reviewed" status
 - **Accept All**: Accept all selected applications
 - **Reject All**: Reject all selected applications
 - **Clear Selection**: Deselect all
@@ -297,6 +297,21 @@ The application runs as a single unified service:
 
 ```bash
 cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload
+```
+
+### Running Tests
+
+```bash
+cd backend && pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+The matching and O*NET filter tests always run. The API tests run only when
+`TEST_DATABASE_URL` is set, and they **drop and recreate every table** in that
+database, so point it at a throwaway one:
+
+```bash
+cd backend && TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/pathfinder_test pytest
 ```
 
 ### Rebuilding Frontend
