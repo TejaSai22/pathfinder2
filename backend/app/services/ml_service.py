@@ -164,8 +164,11 @@ def get_skill_gap_analysis(
         
         has_skill = 1 if candidate_skill else 0
         required = 1 if job_skill else 0
-        is_technical = (candidate_skill and candidate_skill.is_technical) or \
-                       (job_skill and job_skill.is_technical)
+        # bool(): `None and x` is None, which the API's schema rejects
+        is_technical = bool(
+            (candidate_skill and candidate_skill.is_technical) or
+            (job_skill and job_skill.is_technical)
+        )
         
         display_name = skill_name.title()
         if candidate_skill:
@@ -178,7 +181,7 @@ def get_skill_gap_analysis(
             "candidate": has_skill,
             "required": required,
             "is_technical": is_technical,
-            "matched": has_skill and required
+            "matched": bool(has_skill and required)
         })
     
     return {

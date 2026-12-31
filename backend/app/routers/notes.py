@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models import User, Note, UserRole, advisor_students
 from app.schemas import NoteCreate, NoteUpdate, NoteResponse
 from app.auth import get_current_user, require_advisor
+from app.services.notification_service import notify_advisor_note
 
 router = APIRouter(prefix="/notes", tags=["Notes"])
 
@@ -63,6 +64,10 @@ async def create_note(
     db.add(note)
     await db.commit()
     await db.refresh(note)
+
+    profile = current_user.profile
+    advisor_name = " ".join(filter(None, [profile and profile.first_name, profile and profile.last_name])) or "Your advisor"
+    await notify_advisor_note(db, note_data.student_id, advisor_name)
     return note
 
 

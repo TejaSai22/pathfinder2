@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete
 from sqlalchemy.orm import selectinload
 from app.database import get_db
-from app.models import User, Profile, Skill, Application, UserRole, advisor_students, user_skills
+from app.models import User, Profile, Skill, Application, Job, UserRole, advisor_students, user_skills
 from app.schemas import (
     UserResponse,
     UserWithStats,
@@ -20,6 +20,7 @@ from app.schemas import (
     ProfileCompletionResponse
 )
 from app.auth import get_current_user, require_advisor
+from app.services.match_scores import refresh_match_scores
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -111,17 +112,63 @@ async def upload_resume(
     }
 
 
+async def _can_view_resume(db: AsyncSession, viewer: User, owner_id: int) -> bool:
+    """Owner, an advisor assigned to the owner, or an employer the owner applied to."""
+    if viewer.id == owner_id:
+        return True
+    if viewer.role == UserRole.ADVISOR:
+        result = await db.execute(
+            select(advisor_students).where(
+                advisor_students.c.advisor_id == viewer.id,
+                advisor_students.c.student_id == owner_id
+            )
+        )
+        return result.first() is not None
+    if viewer.role == UserRole.EMPLOYER:
+        result = await db.execute(
+            select(Application.id)
+            .join(Job, Job.id == Application.job_id)
+            .where(Application.applicant_id == owner_id, Job.employer_id == viewer.id)
+            .limit(1)
+        )
+        return result.first() is not None
+    return False
+
+
 @router.get("/resume/{filename}")
 async def get_resume(
     filename: str,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    file_path = UPLOAD_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Resume not found"
+    not_found = HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Resume not found"
+    )
+
+    # Reject anything that isn't a plain file name inside the upload folder
+    if Path(filename).name != filename or filename in {"", ".", ".."}:
+        raise not_found
+
+    resume_url = f"/api/users/resume/{filename}"
+    owner_result = await db.execute(
+        select(Profile.user_id).where(Profile.resume_url == resume_url)
+    )
+    owner_id = owner_result.scalar_one_or_none()
+    if owner_id is None:
+        app_result = await db.execute(
+            select(Application.applicant_id).where(Application.resume_url == resume_url).limit(1)
         )
+        owner_id = app_result.scalar_one_or_none()
+
+    # Same 404 whether the file is missing or the viewer isn't allowed, so
+    # file names can't be probed.
+    if owner_id is None or not await _can_view_resume(db, current_user, owner_id):
+        raise not_found
+
+    file_path = UPLOAD_DIR / filename
+    if not file_path.is_file():
+        raise not_found
     
     return FileResponse(
         file_path,
@@ -174,6 +221,8 @@ async def update_my_skills(
     user = result.scalar_one()
     
     user.skills = list(skills)
+    await db.flush()
+    await refresh_match_scores(db, user_id=current_user.id)
     await db.commit()
     
     return skills
@@ -205,6 +254,7 @@ async def update_my_skills_with_proficiency(
                 )
             )
     
+    await refresh_match_scores(db, user_id=current_user.id)
     await db.commit()
     
     result = await db.execute(

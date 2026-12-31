@@ -16,13 +16,15 @@ interface SkillGapChartProps {
   data: SkillGapAnalysis
   title?: string
   showDetails?: boolean
+  /** Legend label for the candidate's side, e.g. "Student's Skills" when someone else is looking */
+  candidateLabel?: string
 }
 
-export function SkillGapChart({ data, title = "Skill Gap Analysis", showDetails = true }: SkillGapChartProps) {
+export function SkillGapChart({ data, title = "Skill Gap Analysis", showDetails = true, candidateLabel = "Your Skills" }: SkillGapChartProps) {
   const radarData = data.radar_data.map(item => ({
     skill: item.skill.length > 12 ? item.skill.substring(0, 12) + '...' : item.skill,
     fullSkill: item.skill,
-    "Your Skills": item.candidate * 100,
+    candidate: item.candidate * 100,
     "Required": item.required * 100,
     is_technical: item.is_technical,
     matched: item.matched
@@ -63,8 +65,8 @@ export function SkillGapChart({ data, title = "Skill Gap Analysis", showDetails 
                 tick={{ fontSize: 10 }}
               />
               <Radar
-                name="Your Skills"
-                dataKey="Your Skills"
+                name={candidateLabel}
+                dataKey="candidate"
                 stroke="#3b82f6"
                 fill="#3b82f6"
                 fillOpacity={0.3}

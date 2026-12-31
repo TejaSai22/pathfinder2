@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useCreateJob, useSkills } from '@/hooks/useRealTime'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useCreateJob, useUpdateJob, useMyJobs, useSkills, useOccupations } from '@/hooks/useRealTime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -10,10 +10,25 @@ import { Badge } from '@/components/ui/badge'
 import { Loader2, Check, ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+// YYYY-MM-DD in the browser's time zone (toISOString would give the UTC date,
+// which is already tomorrow on a US evening)
+function localDateString(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 export function PostJobPage() {
   const navigate = useNavigate()
+  const { jobId } = useParams()
+  const editingId = jobId ? Number(jobId) : null
   const { data: allSkills, isLoading: skillsLoading } = useSkills()
+  const { data: occupations } = useOccupations()
+  const { data: myJobs, isLoading: myJobsLoading } = useMyJobs()
   const createJob = useCreateJob()
+  const updateJob = useUpdateJob()
+  const editingJob = editingId ? myJobs?.find(j => j.id === editingId) : undefined
+  const saving = createJob.isPending || updateJob.isPending
+  const [isActive, setIsActive] = useState(true)
 
   const [formData, setFormData] = useState({
     title: '',
@@ -22,16 +37,37 @@ export function PostJobPage() {
     salary_min: '',
     salary_max: '',
     job_type: 'Full-time',
-    experience_level: 'Entry Level'
+    experience_level: 'Entry Level',
+    deadline: '',
+    onet_soc_code: ''
   })
 
   const [selectedSkills, setSelectedSkills] = useState<number[]>([])
+  const [loadedJobId, setLoadedJobId] = useState<number | null>(null)
+
+  // Fill the form once when editing an existing job
+  useEffect(() => {
+    if (!editingJob || loadedJobId === editingJob.id) return
+    setFormData({
+      title: editingJob.title,
+      description: editingJob.description,
+      location: editingJob.location || '',
+      salary_min: editingJob.salary_min != null ? String(editingJob.salary_min) : '',
+      salary_max: editingJob.salary_max != null ? String(editingJob.salary_max) : '',
+      job_type: editingJob.job_type || 'Full-time',
+      experience_level: editingJob.experience_level || 'Entry Level',
+      deadline: editingJob.deadline ? editingJob.deadline.slice(0, 10) : '',
+      onet_soc_code: editingJob.onet_soc_code || '',
+    })
+    setSelectedSkills(editingJob.required_skills?.map(s => s.id) || [])
+    setIsActive(editingJob.is_active)
+    setLoadedJobId(editingJob.id)
+  }, [editingJob, loadedJobId])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    try {
-      await createJob.mutateAsync({
+    const payload = {
         title: formData.title,
         description: formData.description,
         location: formData.location || undefined,
@@ -39,11 +75,20 @@ export function PostJobPage() {
         salary_max: formData.salary_max ? parseInt(formData.salary_max) : undefined,
         job_type: formData.job_type,
         experience_level: formData.experience_level,
+        // A date-only deadline means "open through the end of that day"
+        deadline: formData.deadline ? `${formData.deadline}T23:59:59` : null,
+        onet_soc_code: formData.onet_soc_code || null,
         required_skill_ids: selectedSkills
-      })
+    }
+    try {
+      if (editingId) {
+        await updateJob.mutateAsync({ jobId: editingId, data: { ...payload, is_active: isActive } })
+      } else {
+        await createJob.mutateAsync(payload)
+      }
       navigate('/my-jobs')
     } catch (error) {
-      console.error('Failed to create job:', error)
+      console.error('Failed to save job:', error)
     }
   }
 
@@ -58,6 +103,23 @@ export function PostJobPage() {
   const technicalSkills = allSkills?.filter(s => s.is_technical) || []
   const softSkills = allSkills?.filter(s => !s.is_technical) || []
 
+  if (editingId && myJobsLoading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    )
+  }
+
+  if (editingId && !editingJob) {
+    return (
+      <div className="max-w-4xl mx-auto py-12 text-center space-y-4">
+        <p className="text-muted-foreground">This job doesn't exist or isn't yours.</p>
+        <Link to="/my-jobs"><Button variant="outline">Back to Jobs</Button></Link>
+      </div>
+    )
+  }
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center gap-4">
@@ -68,8 +130,10 @@ export function PostJobPage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-3xl font-bold">Post New Job</h1>
-          <p className="text-muted-foreground">Create a new IT job posting</p>
+          <h1 className="text-3xl font-bold">{editingId ? 'Edit Job' : 'Post New Job'}</h1>
+          <p className="text-muted-foreground">
+            {editingId ? 'Update this IT job posting' : 'Create a new IT job posting'}
+          </p>
         </div>
       </div>
 
@@ -165,6 +229,52 @@ export function PostJobPage() {
                 </select>
               </div>
             </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="onet_soc_code">Occupation (O*NET)</Label>
+              <select
+                id="onet_soc_code"
+                value={formData.onet_soc_code}
+                onChange={(e) => setFormData({ ...formData, onet_soc_code: e.target.value })}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              >
+                <option value="">Not specified</option>
+                {occupations?.map(occ => (
+                  <option key={occ.soc_code} value={occ.soc_code}>
+                    {occ.title} ({occ.soc_code})
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Optional. The IT occupation this role falls under.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="deadline">Application Deadline</Label>
+              <Input
+                id="deadline"
+                type="date"
+                value={formData.deadline}
+                min={editingId ? undefined : localDateString(new Date())}
+                onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional. Students can't apply after this date.
+              </p>
+            </div>
+
+            {editingId && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="h-4 w-4"
+                />
+                Posting is open (untick to hide it from students without deleting it)
+              </label>
+            )}
           </CardContent>
         </Card>
 
@@ -231,13 +341,13 @@ export function PostJobPage() {
         <div className="flex gap-4">
           <Button 
             type="submit" 
-            disabled={createJob.isPending || !formData.title || !formData.description}
+            disabled={saving || !formData.title || !formData.description}
             className="gap-2"
           >
-            {createJob.isPending ? (
+            {saving ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : null}
-            {createJob.isPending ? 'Posting...' : 'Post Job'}
+            {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Post Job'}
           </Button>
           <Link to="/my-jobs">
             <Button variant="outline">Cancel</Button>

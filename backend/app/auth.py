@@ -1,4 +1,6 @@
 import os
+import secrets
+import sys
 import bcrypt
 from datetime import datetime, timedelta
 from typing import Optional
@@ -10,7 +12,29 @@ from sqlalchemy import select
 from app.database import get_db
 from app.models import User, UserRole
 
-SECRET_KEY = os.environ.get("SESSION_SECRET", "pathfinder-secret-key-change-in-production")
+# The value this app used to fall back to. It's public (it was in the repo), so
+# a server still using it would let anyone sign their own login tokens.
+_OLD_PUBLIC_DEFAULT = "pathfinder-secret-key-change-in-production"
+
+
+def _load_secret_key() -> str:
+    secret = os.environ.get("SESSION_SECRET", "").strip()
+    if secret and secret != _OLD_PUBLIC_DEFAULT:
+        return secret
+    if os.environ.get("REPLIT_DEPLOYMENT"):
+        raise RuntimeError(
+            "SESSION_SECRET must be set to a long random value in deployments "
+            "(for example the output of: python -c 'import secrets; print(secrets.token_urlsafe(48))')."
+        )
+    print(
+        "WARNING: SESSION_SECRET is not set, so this server is using a random secret. "
+        "Everyone will be logged out whenever it restarts. Set SESSION_SECRET to keep logins.",
+        file=sys.stderr,
+    )
+    return secrets.token_urlsafe(48)
+
+
+SECRET_KEY = _load_secret_key()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = 7
 COOKIE_NAME = "pathfinder_token"
@@ -45,15 +69,24 @@ def decode_token(token: str) -> Optional[dict]:
         return None
 
 
-def set_auth_cookie(response: Response, token: str):
-    import os
-    is_production = os.environ.get("REPL_SLUG") and os.environ.get("REPL_OWNER")
-    
+def cookie_should_be_secure(request: Request) -> bool:
+    """Secure cookies over HTTPS; COOKIE_SECURE=true/false overrides."""
+    setting = os.environ.get("COOKIE_SECURE", "").strip().lower()
+    if setting in ("1", "true", "yes"):
+        return True
+    if setting in ("0", "false", "no"):
+        return False
+    # Behind a proxy (Replit, most hosts) the original scheme is in X-Forwarded-Proto
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return proto.split(",")[0].strip().lower() == "https"
+
+
+def set_auth_cookie(response: Response, token: str, request: Request):
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=is_production,
+        secure=cookie_should_be_secure(request),
         samesite="lax",
         max_age=ACCESS_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/"

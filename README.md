@@ -97,7 +97,7 @@ Pathfinder v2 is a comprehensive career matching platform designed specifically 
 #### 10. Skill Proficiency Ratings
 - 1-5 star rating system for user skills
 - Visual star display on skill badges
-- Proficiency levels affect matching algorithm weighting
+- Ratings are shown on the profile; match scores use the spec's weighted formula (technical 2x, soft 1x) and don't factor in proficiency
 - Students can update ratings from profile
 
 #### 11. Resume Upload
@@ -165,7 +165,7 @@ Comprehensive analytics accessible via "Analytics" tab:
 - **Skill Demand Chart**: Horizontal bar chart showing most requested skills
   - Color-coded: Blue for technical, Green for soft skills
 - **Application Status Distribution**: Pie chart showing status breakdown
-  - Pending, Reviewing, Interview, Accepted, Rejected
+  - Pending, Reviewed, Interview, Accepted, Rejected
 
 **Performance Tables:**
 - **Student Performance**: Ranked list showing:
@@ -186,7 +186,7 @@ Multi-select functionality for efficient application management:
 - Visual indicator showing number of selected applications
 
 **Bulk Action Toolbar (appears when selections active):**
-- **Mark as Reviewing**: Set all selected to "reviewing" status
+- **Mark as Reviewed**: Set all selected to "reviewed" status
 - **Accept All**: Accept all selected applications
 - **Reject All**: Reject all selected applications
 - **Clear Selection**: Deselect all
@@ -284,7 +284,6 @@ pathfinder-v2/
 │   │       └── utils.ts         # Utility functions
 │   └── dist/                    # Production build (served by FastAPI)
 │
-├── replit.md                    # Project documentation
 └── README.md                    # This file
 ```
 
@@ -297,6 +296,58 @@ The application runs as a single unified service:
 
 ```bash
 cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload
+```
+
+### Importing O*NET Data
+
+Jobs can be tagged with an IT occupation (SOC codes starting `15-`). A new
+database is seeded with 20 common ones. To use the full, current O*NET list:
+
+1. Download the database in **Text** format from
+   https://www.onetcenter.org/database.html (for example `db_30_0_text.zip`).
+2. Import it (run from `backend/`, with `DATABASE_URL` set):
+
+   ```bash
+   python -m app.services.onet_ingest path/to/db_30_0_text.zip
+   ```
+
+Only occupations whose code starts with `15-` are imported. Running it again
+updates changed titles and descriptions and never deletes or duplicates rows.
+O*NET 30.0 has 38 IT occupations, including specialties such as
+`15-1211.01` (Health Informatics Specialists).
+
+### Database Migrations
+
+The schema is managed with Alembic (`backend/migrations/`). The app applies any
+pending migrations itself when it starts, so there's no separate step to deploy.
+
+A database created before migrations existed (by the old `create_all` startup
+code) is checked against the baseline schema on its first start. If it matches,
+it's marked as up to date; if it doesn't, the app stops and lists the
+differences rather than guessing.
+
+After changing a model, generate a migration and commit it:
+
+```bash
+cd backend && alembic revision --autogenerate -m "describe the change"
+```
+
+Review the generated file before committing (autogenerate can't detect renames,
+for example). CI fails if the models and migrations drift apart.
+
+### Running Tests
+
+```bash
+cd backend && pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+The matching and O*NET filter tests always run. The API tests run only when
+`TEST_DATABASE_URL` is set, and they **drop and recreate every table** in that
+database, so point it at a throwaway one:
+
+```bash
+cd backend && TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/pathfinder_test pytest
 ```
 
 ### Rebuilding Frontend
@@ -439,7 +490,13 @@ Frontend:
 | Variable | Description |
 |----------|-------------|
 | DATABASE_URL | PostgreSQL connection string |
-| SESSION_SECRET | JWT signing secret key |
+| SESSION_SECRET | Secret for signing login tokens. **Set this to a long random value** (`python -c 'import secrets; print(secrets.token_urlsafe(48))'`). Without it the server uses a random secret, so everyone is logged out on each restart; Replit deployments refuse to start without it. |
+| COOKIE_SECURE | Optional. `true`/`false` to force the login cookie's Secure flag. By default it's Secure whenever the request came over HTTPS. |
+| CORS_ORIGINS | Optional, comma-separated. Other sites allowed to call the API with the user's login. Not needed for the bundled frontend, which is same-origin. |
+| EMPLOYER_INVITE_CODE | Optional. If set, registering as an employer requires this code. Unset means open sign-up. |
+| ADVISOR_INVITE_CODE | Optional. If set, registering as an advisor requires this code. Unset means open sign-up. |
+| APP_TIMEZONE | Optional. Time zone job deadlines are in (default `America/Chicago`, UNT's). A job due on a date stays open until 11:59:59 PM there. |
+| ONET_DATA_PATH | Optional. The O*NET database download (zip, folder, or its `Occupation Data.txt`) to seed occupations from on first start. See "Importing O*NET Data". |
 
 ---
 

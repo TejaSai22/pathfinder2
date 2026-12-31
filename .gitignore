@@ -1,0 +1,7 @@
+node_modules/
+__pycache__/
+*.pyc
+
+# Uploaded resumes are user data, not code
+backend/uploads/*
+!backend/uploads/.gitkeep

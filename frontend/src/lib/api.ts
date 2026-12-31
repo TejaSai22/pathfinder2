@@ -86,9 +86,11 @@ export interface Job {
   salary_max?: number
   job_type?: string
   experience_level?: string
-  onet_soc_code?: string
-  deadline?: string
+  onet_soc_code?: string | null
+  deadline?: string | null
   is_active: boolean
+  is_expired?: boolean
+  application_count?: number
   created_at: string
   updated_at: string
   required_skills: Skill[]
@@ -202,8 +204,11 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
 }
 
 export const authApi = {
-  register: (data: { email: string; password: string; role: string }) =>
+  register: (data: { email: string; password: string; role: string; invite_code?: string }) =>
     fetchApi<User>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+
+  registrationOptions: () =>
+    fetchApi<{ employer_invite_required: boolean; advisor_invite_required: boolean }>('/auth/registration-options'),
   
   login: (data: { email: string; password: string; role: string }) =>
     fetchApi<User>('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
@@ -284,6 +289,8 @@ export interface JobSearchParams {
   min_match_score?: number
   sort_by?: 'created_at' | 'match_score' | 'salary'
   sort_order?: 'asc' | 'desc'
+  /** Advisor Shadow Mode: score jobs against this assigned student's skills */
+  student_id?: number
 }
 
 export const jobsApi = {
@@ -298,6 +305,7 @@ export const jobsApi = {
     if (params?.min_match_score) searchParams.set('min_match_score', String(params.min_match_score))
     if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
     if (params?.sort_order) searchParams.set('sort_order', params.sort_order)
+    if (params?.student_id) searchParams.set('student_id', String(params.student_id))
     const query = searchParams.toString()
     return fetchApi<JobWithMatch[]>(`/jobs${query ? `?${query}` : ''}`)
   },
@@ -402,6 +410,17 @@ export const notificationsApi = {
   
   markAllAsRead: () =>
     fetchApi('/notifications/read-all', { method: 'PUT' }),
+}
+
+export interface Occupation {
+  id: number
+  soc_code: string
+  title: string
+  description?: string | null
+}
+
+export const occupationsApi = {
+  list: () => fetchApi<Occupation[]>('/occupations'),
 }
 
 export const careersApi = {

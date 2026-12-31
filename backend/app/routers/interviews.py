@@ -7,6 +7,8 @@ from app.database import get_db
 from app.models import User, Application, Interview, Job, UserRole, ApplicationStatus, InterviewStatus
 from app.schemas import InterviewCreate, InterviewUpdate, InterviewResponse, InterviewWithDetails
 from app.auth import get_current_user
+from app.services.notification_service import create_notification, notify_interview_scheduled
+from app.models import NotificationType
 
 router = APIRouter(prefix="/interviews", tags=["Interviews"])
 
@@ -138,6 +140,10 @@ async def schedule_interview(
     db.add(interview)
     await db.commit()
     await db.refresh(interview)
+
+    await notify_interview_scheduled(
+        db, application.applicant_id, application.job.title, interview.scheduled_at
+    )
     
     return interview
 
@@ -166,13 +172,29 @@ async def update_interview(
     
     if current_user.role == UserRole.STUDENT and interview.application.applicant_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+
+    if current_user.role not in (UserRole.EMPLOYER, UserRole.STUDENT):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
     
+    old_time = interview.scheduled_at
     update_dict = update_data.model_dump(exclude_unset=True)
     for field, value in update_dict.items():
         setattr(interview, field, value)
     
     await db.commit()
     await db.refresh(interview)
+
+    # Tell the student when the employer moves their interview
+    if current_user.role == UserRole.EMPLOYER and interview.scheduled_at != old_time:
+        await create_notification(
+            db=db,
+            user_id=interview.application.applicant_id,
+            notification_type=NotificationType.INTERVIEW_SCHEDULED,
+            title="Interview Rescheduled",
+            message=f"Your interview for '{interview.application.job.title}' has moved to "
+                    f"{interview.scheduled_at.strftime('%B %d, %Y at %I:%M %p')}.",
+            link="/interviews"
+        )
     
     return interview
 
@@ -197,9 +219,30 @@ async def cancel_interview(
     
     if current_user.role == UserRole.EMPLOYER and interview.application.job.employer_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+
+    if current_user.role == UserRole.STUDENT and interview.application.applicant_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+
+    if current_user.role not in (UserRole.EMPLOYER, UserRole.STUDENT):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
     
     interview.status = InterviewStatus.CANCELLED
     await db.commit()
     await db.refresh(interview)
+
+    job = interview.application.job
+    if current_user.role == UserRole.EMPLOYER:
+        notify_id, who = interview.application.applicant_id, "The employer"
+    else:
+        notify_id, who = job.employer_id, "The candidate"
+    await create_notification(
+        db=db,
+        user_id=notify_id,
+        notification_type=NotificationType.INTERVIEW_SCHEDULED,
+        title="Interview Cancelled",
+        message=f"{who} cancelled the interview for '{job.title}' on "
+                f"{interview.scheduled_at.strftime('%B %d, %Y at %I:%M %p')}.",
+        link="/interviews"
+    )
     
     return interview

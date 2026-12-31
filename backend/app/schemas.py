@@ -60,6 +60,12 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str = Field(min_length=6)
+    invite_code: Optional[str] = None
+
+
+class RegistrationOptions(BaseModel):
+    employer_invite_required: bool
+    advisor_invite_required: bool
 
 
 class UserLogin(BaseModel):
@@ -119,6 +125,7 @@ class JobResponse(JobBase):
     updated_at: datetime
     required_skills: List[SkillResponse] = []
     is_expired: bool = False
+    application_count: int = 0
 
     class Config:
         from_attributes = True

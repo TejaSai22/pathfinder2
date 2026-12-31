@@ -19,6 +19,16 @@ from app.services.notification_service import notify_application_submitted, noti
 
 router = APIRouter(prefix="/applications", tags=["Applications"])
 
+# Everything ApplicationResponse serializes. Async SQLAlchemy can't lazy-load
+# while the response is being built, so every query that returns applications
+# must preload the full graph up front.
+APPLICATION_LOAD_OPTIONS = (
+    selectinload(Application.job).selectinload(Job.required_skills),
+    selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile),
+    selectinload(Application.applicant).selectinload(User.profile),
+    selectinload(Application.applicant).selectinload(User.skills),
+)
+
 
 def skill_to_skill_data(skill: Skill) -> SkillData:
     return SkillData(id=skill.id, name=skill.name, is_technical=skill.is_technical)
@@ -31,10 +41,7 @@ async def get_my_applications(
 ):
     result = await db.execute(
         select(Application)
-        .options(
-            selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile)
-        )
+        .options(*APPLICATION_LOAD_OPTIONS)
         .where(Application.applicant_id == current_user.id)
         .order_by(Application.created_at.desc())
     )
@@ -58,7 +65,7 @@ async def create_application(
             detail="Job not found or not active"
         )
     
-    if job.deadline and job.deadline < datetime.utcnow():
+    if job.is_expired:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The application deadline for this job has passed"
@@ -99,10 +106,7 @@ async def create_application(
     
     result = await db.execute(
         select(Application)
-        .options(
-            selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.applicant).selectinload(User.profile)
-        )
+        .options(*APPLICATION_LOAD_OPTIONS)
         .where(Application.id == application.id)
     )
     return result.scalar_one()
@@ -125,10 +129,7 @@ async def get_job_applications(
     
     result = await db.execute(
         select(Application)
-        .options(
-            selectinload(Application.applicant).selectinload(User.profile),
-            selectinload(Application.applicant).selectinload(User.skills)
-        )
+        .options(*APPLICATION_LOAD_OPTIONS)
         .where(Application.job_id == job_id)
         .order_by(Application.match_score.desc().nullslast(), Application.created_at.desc())
     )
@@ -179,10 +180,7 @@ async def update_application_status(
     
     result = await db.execute(
         select(Application)
-        .options(
-            selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.applicant).selectinload(User.profile)
-        )
+        .options(*APPLICATION_LOAD_OPTIONS)
         .where(Application.id == application_id)
     )
     return result.scalar_one()
@@ -214,10 +212,7 @@ async def get_student_applications(
     
     result = await db.execute(
         select(Application)
-        .options(
-            selectinload(Application.job).selectinload(Job.required_skills),
-            selectinload(Application.job).selectinload(Job.employer).selectinload(User.profile)
-        )
+        .options(*APPLICATION_LOAD_OPTIONS)
         .where(Application.applicant_id == student_id)
         .order_by(Application.created_at.desc())
     )
@@ -242,10 +237,7 @@ async def bulk_update_applications(
     for app_id in update_data.application_ids:
         result = await db.execute(
             select(Application)
-            .options(
-                selectinload(Application.job),
-                selectinload(Application.applicant)
-            )
+            .options(*APPLICATION_LOAD_OPTIONS)
             .where(Application.id == app_id)
         )
         application = result.scalar_one_or_none()
