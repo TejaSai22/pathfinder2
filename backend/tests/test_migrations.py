@@ -44,7 +44,8 @@ def test_database_made_by_create_all_is_stamped_and_keeps_its_data():
     run_on_test_db(wipe_test_db)
     run_on_test_db(Base.metadata.create_all)  # what the app used to do on startup
     run_on_test_db(lambda c: c.execute(text(
-        "INSERT INTO skills (name, is_technical, created_at) VALUES ('Python', true, now())"
+        "INSERT INTO skills (name, is_technical, created_at) VALUES "
+        "('Python', true, now()), ('Agile/Scrum', true, now())"
     )))
 
     run_on_test_db(_migrate)
@@ -53,7 +54,9 @@ def test_database_made_by_create_all_is_stamped_and_keeps_its_data():
     assert "alembic_version" in tables
     assert run_on_test_db(version) == head_revision()
     assert BASELINE_REVISION  # baseline exists
-    assert run_on_test_db(lambda c: c.execute(text("SELECT name FROM skills")).scalars().all()) == ["Python"]
+    skills = run_on_test_db(lambda c: dict(c.execute(text("SELECT name, is_technical FROM skills")).all()))
+    # Data kept, and later migrations ran on it (0002 makes Agile/Scrum a soft skill)
+    assert skills == {"Python": True, "Agile/Scrum": False}
 
 
 def test_mismatched_old_database_is_refused():

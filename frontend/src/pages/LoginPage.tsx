@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { authApi } from '@/lib/api'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +18,19 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<Role>('student')
   const [error, setError] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
+
+  // Employer/advisor sign-up can be gated by invite codes set on the server
+  const { data: regOptions } = useQuery({
+    queryKey: ['auth', 'registration-options'],
+    queryFn: authApi.registrationOptions,
+    enabled: !isLogin,
+    staleTime: 5 * 60 * 1000,
+  })
+  const needsInviteCode = !isLogin && (
+    (role === 'employer' && !!regOptions?.employer_invite_required) ||
+    (role === 'advisor' && !!regOptions?.advisor_invite_required)
+  )
   
   const { login, register, isLoggingIn, isRegistering } = useAuth()
   const navigate = useNavigate()
@@ -28,7 +43,7 @@ export function LoginPage() {
       if (isLogin) {
         await login({ email, password, role })
       } else {
-        await register({ email, password, role })
+        await register({ email, password, role, invite_code: needsInviteCode ? inviteCode : undefined })
       }
       navigate('/')
     } catch (err: any) {
@@ -97,6 +112,22 @@ export function LoginPage() {
                 minLength={6}
               />
             </div>
+
+            {needsInviteCode && (
+              <div className="space-y-2">
+                <Label htmlFor="invite_code">Invite Code</Label>
+                <Input
+                  id="invite_code"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder={`Code for ${role} accounts`}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  {role === 'employer' ? 'Employer' : 'Advisor'} accounts need an invite code from the College of Information.
+                </p>
+              </div>
+            )}
 
             {error && (
               <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-md">

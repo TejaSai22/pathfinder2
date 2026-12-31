@@ -82,7 +82,7 @@ IT_SKILLS = [
     {"name": "GraphQL", "is_technical": True, "category": "API Development"},
     {"name": "Microservices", "is_technical": True, "category": "Architecture"},
     {"name": "System Design", "is_technical": True, "category": "Architecture"},
-    {"name": "Agile/Scrum", "is_technical": True, "category": "Methodologies"},
+    {"name": "Agile/Scrum", "is_technical": False, "category": "Methodologies"},
     {"name": "Cybersecurity", "is_technical": True, "category": "Security"},
     {"name": "Network Security", "is_technical": True, "category": "Security"},
     {"name": "Communication", "is_technical": False, "category": "Soft Skills"},

@@ -231,3 +231,87 @@ def test_spa_fallback_does_not_serve_files_outside_dist(client):
     for path in ("/..%2F..%2Fbackend%2Fapp%2Fauth.py", "/..%2F..%2F..%2F..%2Fetc%2Fpasswd"):
         r = client.get(path)
         assert "import bcrypt" not in r.text and "root:" not in r.text
+
+
+# --- Security settings ---------------------------------------------------------
+
+def test_session_secret_rules(monkeypatch):
+    from app.auth import _OLD_PUBLIC_DEFAULT, _load_secret_key
+
+    monkeypatch.delenv("REPLIT_DEPLOYMENT", raising=False)
+    monkeypatch.setenv("SESSION_SECRET", "a-real-secret-value")
+    assert _load_secret_key() == "a-real-secret-value"
+
+    for unsafe in ("", _OLD_PUBLIC_DEFAULT):
+        monkeypatch.setenv("SESSION_SECRET", unsafe)
+        first, second = _load_secret_key(), _load_secret_key()
+        assert first != _OLD_PUBLIC_DEFAULT and first != second  # random each time
+
+    monkeypatch.setenv("REPLIT_DEPLOYMENT", "1")
+    monkeypatch.delenv("SESSION_SECRET")
+    with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+        _load_secret_key()
+
+
+def test_token_signed_with_old_public_secret_is_rejected(client):
+    from jose import jwt
+    from app.auth import _OLD_PUBLIC_DEFAULT
+
+    forged = jwt.encode({"sub": "1", "role": "advisor"}, _OLD_PUBLIC_DEFAULT, algorithm="HS256")
+    r = client.get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"})
+    assert r.status_code == 401
+
+
+def _login_cookie_header(client, monkeypatch, cookie_secure=None, **headers):
+    if cookie_secure is None:
+        monkeypatch.delenv("COOKIE_SECURE", raising=False)
+    else:
+        monkeypatch.setenv("COOKIE_SECURE", cookie_secure)
+    r = client.post("/api/auth/login", headers=headers,
+                    json={"email": "student@demo.com", "password": "demo123", "role": "student"})
+    client.cookies.clear()
+    assert r.status_code == 200
+    return r.headers["set-cookie"].lower()
+
+
+def test_cookie_is_secure_over_https_only(client, monkeypatch):
+    assert "secure" not in _login_cookie_header(client, monkeypatch)
+    assert "secure" in _login_cookie_header(client, monkeypatch, **{"X-Forwarded-Proto": "https"})
+    assert "secure" in _login_cookie_header(client, monkeypatch, cookie_secure="true")
+    assert "secure" not in _login_cookie_header(client, monkeypatch, cookie_secure="false", **{"X-Forwarded-Proto": "https"})
+    assert "httponly" in _login_cookie_header(client, monkeypatch)
+
+
+def test_other_sites_get_no_cors_access(client):
+    r = client.get("/api/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers
+    r = client.options("/api/auth/me", headers={
+        "Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_invite_codes_gate_employer_and_advisor_signup(client, monkeypatch):
+    def register(role, code=None):
+        body = {"email": f"{role}-{uuid.uuid4().hex[:8]}@test.com", "password": "secret123", "role": role}
+        if code is not None:
+            body["invite_code"] = code
+        r = client.post("/api/auth/register", json=body)
+        client.cookies.clear()
+        return r.status_code
+
+    monkeypatch.delenv("EMPLOYER_INVITE_CODE", raising=False)
+    monkeypatch.delenv("ADVISOR_INVITE_CODE", raising=False)
+    assert client.get("/api/auth/registration-options").json() == {
+        "employer_invite_required": False, "advisor_invite_required": False}
+    assert register("employer") == 201  # open by default, so the demo works
+
+    monkeypatch.setenv("EMPLOYER_INVITE_CODE", "hire-unt-2027")
+    monkeypatch.setenv("ADVISOR_INVITE_CODE", "advise-unt-2027")
+    assert client.get("/api/auth/registration-options").json() == {
+        "employer_invite_required": True, "advisor_invite_required": True}
+    assert register("employer") == 403
+    assert register("employer", "wrong") == 403
+    assert register("employer", "hire-unt-2027") == 201
+    assert register("advisor", "hire-unt-2027") == 403
+    assert register("advisor", "advise-unt-2027") == 201
+    assert register("student") == 201  # students never need a code

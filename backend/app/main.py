@@ -29,13 +29,19 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The frontend is served from this same server (and the Vite dev server
+# proxies /api), so no cross-origin access is needed by default. To let
+# another site call the API with the user's login, list its origin(s) in
+# CORS_ORIGINS, comma-separated, e.g. "https://pathfinder.example.edu".
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(users.router, prefix="/api")

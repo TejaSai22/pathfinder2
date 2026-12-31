@@ -204,8 +204,11 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
 }
 
 export const authApi = {
-  register: (data: { email: string; password: string; role: string }) =>
+  register: (data: { email: string; password: string; role: string; invite_code?: string }) =>
     fetchApi<User>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+
+  registrationOptions: () =>
+    fetchApi<{ employer_invite_required: boolean; advisor_invite_required: boolean }>('/auth/registration-options'),
   
   login: (data: { email: string; password: string; role: string }) =>
     fetchApi<User>('/auth/login', { method: 'POST', body: JSON.stringify(data) }),

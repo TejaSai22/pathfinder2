@@ -284,7 +284,6 @@ pathfinder-v2/
 │   │       └── utils.ts         # Utility functions
 │   └── dist/                    # Production build (served by FastAPI)
 │
-├── replit.md                    # Project documentation
 └── README.md                    # This file
 ```
 
@@ -473,7 +472,11 @@ Frontend:
 | Variable | Description |
 |----------|-------------|
 | DATABASE_URL | PostgreSQL connection string |
-| SESSION_SECRET | JWT signing secret key |
+| SESSION_SECRET | Secret for signing login tokens. **Set this to a long random value** (`python -c 'import secrets; print(secrets.token_urlsafe(48))'`). Without it the server uses a random secret, so everyone is logged out on each restart; Replit deployments refuse to start without it. |
+| COOKIE_SECURE | Optional. `true`/`false` to force the login cookie's Secure flag. By default it's Secure whenever the request came over HTTPS. |
+| CORS_ORIGINS | Optional, comma-separated. Other sites allowed to call the API with the user's login. Not needed for the bundled frontend, which is same-origin. |
+| EMPLOYER_INVITE_CODE | Optional. If set, registering as an employer requires this code. Unset means open sign-up. |
+| ADVISOR_INVITE_CODE | Optional. If set, registering as an advisor requires this code. Unset means open sign-up. |
 
 ---
 

@@ -94,3 +94,9 @@ def test_filter_drops_non_it_occupations():
 
 def test_default_occupations_are_all_it():
     assert all(o["soc_code"].startswith("15-") for o in get_default_it_occupations())
+
+
+def test_agile_scrum_is_a_soft_skill():
+    from app.services.onet_ingest import get_default_skills
+    skills = {s["name"]: s for s in get_default_skills()}
+    assert skills["Agile/Scrum"]["is_technical"] is False
